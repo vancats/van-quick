@@ -70,6 +70,11 @@ struct AppConfig: Codable {
         self.autoCheckUpdates = autoCheckUpdates
     }
 
+    static func normalizeTranslatePrefix(_ raw: String) -> String {
+        let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (token.isEmpty ? "y" : token) + " "
+    }
+
     // Backward-compatible decode so older config.json files preserve existing keys
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -82,7 +87,8 @@ struct AppConfig: Codable {
         llmModel = try c.decodeIfPresent(String.self, forKey: .llmModel) ?? def.llmModel
         mainHotkey = try c.decodeIfPresent(String.self, forKey: .mainHotkey) ?? def.mainHotkey
         translateHotkey = try c.decodeIfPresent(String.self, forKey: .translateHotkey) ?? def.translateHotkey
-        translatePrefix = try c.decodeIfPresent(String.self, forKey: .translatePrefix) ?? def.translatePrefix
+        let rawPrefix = try c.decodeIfPresent(String.self, forKey: .translatePrefix) ?? def.translatePrefix
+        translatePrefix = Self.normalizeTranslatePrefix(rawPrefix)
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? def.showMenuBarIcon
         updateRepo = try c.decodeIfPresent(String.self, forKey: .updateRepo) ?? def.updateRepo
         autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? def.autoCheckUpdates

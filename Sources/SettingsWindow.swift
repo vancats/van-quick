@@ -213,7 +213,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             self?.onSuspendHotKeys(recording)
         }
 
-        prefixField.placeholderString = "y "
+        prefixField.placeholderString = "y（默认自动带空格触发）"
         root.addArrangedSubview(formRow("呼出搜索框：", mainRecorder))
         root.addArrangedSubview(formRow("直接呼出翻译：", translateRecorder))
         root.addArrangedSubview(formRow("翻译触发前缀：", prefixField))
@@ -348,7 +348,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         mainRecorder.hotkeySpec = config.mainHotkey
         translateRecorder.hotkeySpec = config.translateHotkey
-        prefixField.stringValue = config.translatePrefix
+        prefixField.stringValue = config.translatePrefix.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if let idx = TranslationProvider.allCases.firstIndex(of: config.translationProvider) {
             providerPopup.selectItem(at: idx)
@@ -408,8 +408,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func buildConfigFromFields() -> AppConfig {
         let selectedIdx = max(0, providerPopup.indexOfSelectedItem)
         let provider = TranslationProvider.allCases[selectedIdx]
-        let rawPrefix = prefixField.stringValue
-        let prefix = rawPrefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "y " : rawPrefix
+        let prefix = AppConfig.normalizeTranslatePrefix(prefixField.stringValue)
         let repo = currentUpdateRepo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? AppConfig.defaultConfig.updateRepo
             : currentUpdateRepo

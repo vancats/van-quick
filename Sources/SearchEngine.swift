@@ -145,6 +145,10 @@ final class SearchEngine: NSObject {
         return nil
     }
 
+    func quickToolItems(for query: String) -> [SearchItem] {
+        QuickTools.match(query: query)
+    }
+
     func settingsItemIfMatched(query: String) -> SearchItem? {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let triggers = ["设置", "偏好", "quickbar", "settings", "prefs", "preferences", "config"]

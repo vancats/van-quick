@@ -70,6 +70,7 @@ SOURCES=(
   "$ROOT/Sources/Config.swift"
   "$ROOT/Sources/MathCalculator.swift"
   "$ROOT/Sources/CurrencyConverter.swift"
+  "$ROOT/Sources/QuickTools.swift"
   "$ROOT/Sources/YoudaoTranslator.swift"
   "$ROOT/Sources/SearchEngine.swift"
   "$ROOT/Sources/UpdateManager.swift"

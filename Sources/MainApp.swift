@@ -167,6 +167,23 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     func updateConfig(_ newConfig: AppConfig) {
         config = newConfig
+        updateSearchPlaceholder()
+    }
+
+    static func placeholderText(for translatePrefix: String) -> String {
+        let token = translatePrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = token.isEmpty ? "y" : token
+        return "搜索应用、文件、Google，输入 \(shown) 翻译…"
+    }
+
+    private func updateSearchPlaceholder() {
+        searchField.placeholderAttributedString = NSAttributedString(
+            string: Self.placeholderText(for: config.translatePrefix),
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 21, weight: .regular),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+        )
     }
 
     func reloadApps() {
@@ -190,13 +207,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         searchField.focusRingType = .none
         searchField.font = .systemFont(ofSize: 22, weight: .regular)
         searchField.textColor = .labelColor
-        searchField.placeholderAttributedString = NSAttributedString(
-            string: "搜索应用、文件、Google，输入 y 翻译…",
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 21, weight: .regular),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ]
-        )
+        updateSearchPlaceholder()
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
 
@@ -425,11 +436,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         let prefix = config.translatePrefix
         if !prefix.isEmpty && text.lowercased().hasPrefix(prefix.lowercased()) {
             let body = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-            let providerTitle = config.translationProvider.displayName
             if body.isEmpty {
                 currentItems = [SearchItem(
-                    title: "实时翻译 · \(providerTitle)",
-                    subtitle: "请输入要翻译的中文或英文内容（按 ⌘, 可切换翻译来源）",
+                    title: "实时翻译",
+                    subtitle: "请输入要翻译的中文或英文内容",
                     icon: engine.translateIcon,
                     kind: .status
                 )]
@@ -440,7 +450,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
             currentItems = [SearchItem(
                 title: "正在翻译 “\(body)”…",
-                subtitle: providerTitle,
+                subtitle: "请稍候…",
                 icon: engine.translateIcon,
                 kind: .status
             )]
@@ -514,6 +524,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         }
         if let mathItem = engine.mathItemIfMatched(query: query) {
             combined.append(mathItem)
+        }
+        let toolItems = engine.quickToolItems(for: query)
+        if !toolItems.isEmpty {
+            combined.append(contentsOf: toolItems)
         }
         if let settingsItem = engine.settingsItemIfMatched(query: query) {
             combined.append(settingsItem)
@@ -1097,6 +1111,30 @@ func runSelfTest() {
     let tryConv = curr.convert("100里拉")
     assert(usdConv != nil && tryConv != nil, "Live currency conversion failed")
     print("[PASS] CurrencyConverter verified (100美元 ≈ \(usdConv!.formattedResult) CNY, 100里拉 ≈ \(tryConv!.formattedResult) CNY)")
+
+    // 3e. QuickTools (timestamp, IP, color, uuid/b64/url, units) & placeholder sync
+    assert(AppConfig.normalizeTranslatePrefix("t") == "t ")
+    assert(AppConfig.normalizeTranslatePrefix(" y  ") == "y ")
+    assert(AppConfig.normalizeTranslatePrefix("") == "y ")
+    assert(LauncherController.placeholderText(for: "tr ").contains("输入 tr 翻译"))
+    assert(QuickTools.match(query: "ip").first != nil)
+    assert(QuickTools.match(query: "now").count == 3)
+    assert(QuickTools.match(query: "1700000000").count == 2)
+    assert(QuickTools.match(query: "2026-12-06").count == 2)
+    let hexItems = QuickTools.match(query: "#ff6600")
+    assert(hexItems.first?.title == "rgb(255, 102, 0)")
+    let rgbItems = QuickTools.match(query: "rgb(255, 102, 0)")
+    assert(rgbItems.first?.title == "#FF6600")
+    assert(QuickTools.match(query: "uuid").count == 2)
+    assert(QuickTools.match(query: "b64 hello").first?.title == "aGVsbG8=")
+    assert(QuickTools.match(query: "b64 aGVsbG8=").first?.title == "hello")
+    assert(QuickTools.match(query: "url hello world").first?.title == "hello%20world")
+    assert(QuickTools.match(query: "url hello%20world").first?.title == "hello world")
+    assert(QuickTools.match(query: "30c").first?.title == "86 °F")
+    assert(QuickTools.match(query: "2gb").first?.title == "2048 MB")
+    assert(QuickTools.match(query: "10km").first?.title == "6.214 mi")
+    assert(QuickTools.match(query: "70kg").first?.title == "154.32 lb")
+    print("[PASS] QuickTools (timestamp, IP, color, dev utils, units) & placeholder sync verified")
 
     // 4. App search + Settings trigger
     let engine = SearchEngine()

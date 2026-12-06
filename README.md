@@ -2,7 +2,7 @@
 
 轻量、零第三方依赖的 **macOS 原生 Swift 启动器**，专为替代 Alfred 常用高频场景而设计：应用启动、Spotlight 文件检索、Google 搜索与多源实时翻译。
 
-全部代码仅 7 个 Swift 文件，直接调用系统 AppKit / Carbon / CryptoKit / Spotlight 原生接口，**无需辅助功能权限**，在任意装有 Xcode Command Line Tools 的 Mac 上运行 `./build.sh` 即可原生编译生成完整的 `/Applications/QuickBar.app`。
+全部代码仅 8 个 Swift 文件，直接调用系统 AppKit / Carbon / CryptoKit / Spotlight 原生接口，**无需辅助功能权限**，在任意装有 Xcode Command Line Tools 的 Mac 上运行 `./build.sh` 即可原生编译生成完整的 `/Applications/QuickBar.app`。
 
 ---
 
@@ -28,7 +28,12 @@
 - **实时数学计算、汇率转换与历史记录记忆**：
   - **数学计算**：直接输入算式（如 `12+13*123`、`(100-25)/3`、`2^10`、`50%*200`）实时置顶显示计算结果，按 `Enter` 复制纯数字结果。
   - **汇率转换**：支持中英文与货币符号（如 `100美元`、`100里拉`、`$50`、`100美元换日元`、`500人民币`），覆盖 166 种货币并在本地 `rates.json` 缓存 12 小时，免 Key 秒算、断网可用。
-  - **上下文历史记忆**：自动记忆最近 30 条执行记录与成功翻译（即使看完直接按 `Esc` 也会记住），持久化至本地 `history.json`；空框或 `y ` 预填态按 `↑`/`↓`，或任意时刻按 `⌥ + ↑`/`⌥ + ↓` 即可上下切换历史。
+  - **上下文历史记忆**：自动记忆最近 30 条执行记录与成功翻译（即使看完直接按 `Esc` 也会记住），持久化至本地 `history.json`；空框或翻译前缀预填态按 `↑`/`↓`，或任意时刻按 `⌥ + ↑`/`⌥ + ↓` 即可上下切换历史。
+- **开发者与日常高频小工具**：
+  - **时间戳 ↔ 日期互转**：输入 `now` / `ts` 查看当前时间与秒/毫秒时间戳；输入 10/13 位时间戳或 `YYYY-MM-DD` 日期自动双向互转。
+  - **本机局域网 IP**：输入 `ip` 一键查看并复制本机局域网 IPv4 地址。
+  - **颜色色块预览与互转**：输入 `#ff6600`、`#f60`、`rgb(255, 102, 0)` 等直接显示圆角色块，并提供 `HEX ↔ RGB ↔ HSL` 互转复制。
+  - **编码与单位换算**：`uuid`（生成大小写 UUID）、`b64 <文本>`（Base64 双向编解码）、`url <文本>`（URL 编解码），以及温度/容量/长度/重量常用单位换算（如 `30c`、`2gb`、`10km`、`70kg`）。
 - **新机开机自启引导与每日自动更新**：
   - 新 Mac 首次打开自动弹窗引导开启开机自启（若在 DMG / 下载目录中运行会先提示移入 `/Applications`）。
   - 支持直接读取 GitHub Releases 静态直链 `latest.json` 每天静默检查一次新版本（免 Token、完全避开 `api.github.com` 60 次/小时限流），弹窗展示更新说明并支持**一键下载、SHA256 校验、签名验证、原子替换并重启**。
@@ -121,6 +126,7 @@ van-quick/
 │   ├── Config.swift            # 配置模型、向后兼容解码、热键编解码与持久化
 │   ├── MathCalculator.swift    # 纯 Swift 递归下降数学表达式计算器
 │   ├── CurrencyConverter.swift # 166 币种实时汇率换算（支持中文别名与 12h 本地缓存）
+│   ├── QuickTools.swift        # 时间戳、本机 IP、颜色色块互转、UUID/Base64/URL 与单位换算
 │   ├── YoudaoTranslator.swift  # 有道智云 + OpenAI 兼容大模型多源翻译服务
 │   ├── SearchEngine.swift      # 应用模糊检索、频次排序、Spotlight 文件查询与 Chrome 搜索
 │   ├── UpdateManager.swift     # GitHub Releases 每日检查、SHA256 校验与一键替换重启

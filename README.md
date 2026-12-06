@@ -27,7 +27,7 @@
 - **可视化快捷键录制**：点击即录组合键，录制期间自动挂起旧热键防误触，保存时若遇冲突会自动提示并回滚，防止失去可用快捷键。
 - **新机开机自启引导与每日自动更新**：
   - 新 Mac 首次打开自动弹窗引导开启开机自启（若在 DMG / 下载目录中运行会先提示移入 `/Applications`）。
-  - 支持从 GitHub Releases 每天静默检查一次新版本（免 Token 零配置），弹窗展示更新说明并支持**一键下载、SHA256 校验、签名验证、原子替换并重启**。
+  - 支持直接读取 GitHub Releases 静态直链 `latest.json` 每天静默检查一次新版本（免 Token、完全避开 `api.github.com` 60 次/小时限流），弹窗展示更新说明并支持**一键下载、SHA256 校验、签名验证、原子替换并重启**。
 - **真正独立的 `.app` 包**：构建脚本自动绘制高清 `AppIcon.icns`、生成 `Info.plist` / `PkgInfo` 并完成本地签名，具备单实例保护（已运行时再次打开 App 直接呼出搜索框）。
 
 ---
@@ -98,7 +98,7 @@ cd van-quick
    - **在顶部菜单栏显示图标**：取消勾选即可彻底隐身运行。
    - **开机自动启动 QuickBar**：自动管理用户级 LaunchAgent（`~/Library/LaunchAgents/me.vancats.quickbar.plist`），支持仅崩溃重启、主动退出不拉起。
 4. **自动更新（GitHub Releases）**：
-   - 默认指向公开仓库 `vancats/van-quick`，**无需配置任何 Token**，新电脑安装即用。
+   - 默认读取 `https://github.com/vancats/van-quick/releases/latest/download/latest.json`，**无需配置 Token，且不占用 `api.github.com` 60 次/小时限额**。
    - 默认每天静默检查一次，也可随时在顶部菜单栏或设置窗口点击「检查更新」。
 
 配置文件与使用频次数据默认保存在本机（权限 `0600`，不会被提交至仓库）：

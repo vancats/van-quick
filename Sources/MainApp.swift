@@ -896,7 +896,11 @@ func runSelfTest() {
     assert(gURL.contains("C%2B%2B") && gURL.contains("%26"), "Google URL query encoding failed: \(gURL)")
     print("[PASS] LLM helpers & Google URL encoding verified")
 
-    // 3b. UpdateManager version compare & SHA256 verification
+    // 3b. UpdateManager manifest, version compare & SHA256 verification
+    assert(UpdateManager.manifestURL(for: "vancats/van-quick")?.absoluteString == "https://github.com/vancats/van-quick/releases/latest/download/latest.json")
+    let sampleManifest = #"{"version":"1.0.2","tag":"v1.0.2","notes":"test","zipUrl":"https://github.com/vancats/van-quick/releases/download/v1.0.2/QuickBar.zip","sha256":"abc123"}"#
+    let parsedManifest = UpdateManager.parseManifest(data: Data(sampleManifest.utf8))
+    assert(parsedManifest?.version == "1.0.2" && parsedManifest?.sha256 == "abc123")
     assert(UpdateManager.compareVersions("1.0.0", "1.0.1") == .orderedAscending)
     assert(UpdateManager.compareVersions("v1.2.0", "1.1.9") == .orderedDescending)
     assert(UpdateManager.compareVersions("v1.0.0", "1.0.0") == .orderedSame)
@@ -904,7 +908,7 @@ func runSelfTest() {
     try! Data("abc".utf8).write(to: shaProbeURL)
     defer { try? FileManager.default.removeItem(at: shaProbeURL) }
     assert((try? UpdateManager.sha256Hex(of: shaProbeURL)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-    print("[PASS] UpdateManager version compare & SHA256 verified")
+    print("[PASS] UpdateManager manifest, version compare & SHA256 verified")
 
     // 4. App search + Settings trigger
     let engine = SearchEngine()

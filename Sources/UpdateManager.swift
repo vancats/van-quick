@@ -2,17 +2,12 @@ import AppKit
 import CryptoKit
 import Foundation
 
-struct ReleaseAssetInfo {
-    let name: String
-    let downloadURL: URL
-}
-
 struct ReleaseInfo {
     let version: String
     let tagName: String
     let notes: String
-    let zipAsset: ReleaseAssetInfo
-    let sha256Asset: ReleaseAssetInfo?
+    let zipURL: URL
+    let sha256: String
 }
 
 enum UpdateCheckOutcome {
@@ -38,6 +33,28 @@ final class UpdateManager {
 
     static var currentVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0.0"
+    }
+
+    static func manifestURL(for repo: String) -> URL? {
+        let trimmed = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.contains("/") else { return nil }
+        return URL(string: "https://github.com/\(trimmed)/releases/latest/download/latest.json")
+    }
+
+    static func parseManifest(data: Data) -> ReleaseInfo? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawVersion = json["version"] as? String,
+              let zipStr = json["zipUrl"] as? String,
+              let zipURL = URL(string: zipStr) else {
+            return nil
+        }
+        let version = rawVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
+        guard !version.isEmpty else { return nil }
+        let tag = (json["tag"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "v\(version)"
+        let notes = (json["notes"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let sha256 = (json["sha256"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        return ReleaseInfo(version: version, tagName: tag, notes: notes, zipURL: zipURL, sha256: sha256)
     }
 
     static func compareVersions(_ lhs: String, _ rhs: String) -> ComparisonResult {
@@ -100,19 +117,14 @@ final class UpdateManager {
     ) {
         guard !isChecking else { return }
 
-        let repo = config.updateRepo.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !repo.isEmpty, repo.contains("/") else {
+        guard let url = Self.manifestURL(for: config.updateRepo) else {
             DispatchQueue.main.async { completion(.error("更新仓库格式无效，应为 owner/repo")) }
-            return
-        }
-        guard let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest") else {
-            DispatchQueue.main.async { completion(.error("无法构造 GitHub Releases URL")) }
             return
         }
 
         isChecking = true
         var req = URLRequest(url: url)
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("QuickBar/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
 
         session.dataTask(with: req) { [weak self] data, response, error in
@@ -127,18 +139,12 @@ final class UpdateManager {
                 DispatchQueue.main.async { completion(.error("空响应 (HTTP \(status))")) }
                 return
             }
-            if status == 403 {
-                DispatchQueue.main.async { completion(.error("GitHub 接口访问频次受限 (HTTP 403)，请稍后再试")) }
-                return
-            }
             if status == 404 {
-                DispatchQueue.main.async { completion(.error("未找到公开 Release (HTTP 404)")) }
+                DispatchQueue.main.async { completion(.error("未找到最新版本清单 latest.json (HTTP 404)")) }
                 return
             }
-            guard status == 200,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tagName = json["tag_name"] as? String else {
-                DispatchQueue.main.async { completion(.error("解析最新版本信息失败 (HTTP \(status))")) }
+            guard status == 200, let info = Self.parseManifest(data: data) else {
+                DispatchQueue.main.async { completion(.error("解析 latest.json 失败 (HTTP \(status))")) }
                 return
             }
 
@@ -146,33 +152,11 @@ final class UpdateManager {
                 UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastCheckKey)
             }
 
-            let assets = (json["assets"] as? [[String: Any]]) ?? []
-            var zipAsset: ReleaseAssetInfo?
-            var shaAsset: ReleaseAssetInfo?
-            for item in assets {
-                guard let name = item["name"] as? String,
-                      let urlStr = item["browser_download_url"] as? String,
-                      let downloadURL = URL(string: urlStr) else { continue }
-                if name.lowercased().hasSuffix(".zip") && zipAsset == nil {
-                    zipAsset = ReleaseAssetInfo(name: name, downloadURL: downloadURL)
-                } else if name.lowercased().hasSuffix(".sha256") && shaAsset == nil {
-                    shaAsset = ReleaseAssetInfo(name: name, downloadURL: downloadURL)
-                }
-            }
-
-            let remoteVer = tagName.replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
             let localVer = Self.currentVersion
-            let notes = (json["body"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-
-            if Self.compareVersions(localVer, remoteVer) == .orderedAscending {
-                guard let zip = zipAsset else {
-                    DispatchQueue.main.async { completion(.error("发现新版本 \(tagName)，但该 Release 缺少 QuickBar.zip 安装包")) }
-                    return
-                }
-                let info = ReleaseInfo(version: remoteVer, tagName: tagName, notes: notes, zipAsset: zip, sha256Asset: shaAsset)
+            if Self.compareVersions(localVer, info.version) == .orderedAscending {
                 DispatchQueue.main.async { completion(.updateAvailable(info)) }
             } else {
-                DispatchQueue.main.async { completion(.upToDate(current: localVer, latest: remoteVer)) }
+                DispatchQueue.main.async { completion(.upToDate(current: localVer, latest: info.version)) }
             }
         }.resume()
     }
@@ -189,42 +173,30 @@ final class UpdateManager {
             return
         }
 
-        let zipDest = stageDir.appendingPathComponent(release.zipAsset.name)
-        downloadFile(release.zipAsset.downloadURL, to: zipDest) { [weak self] zipRes in
-            guard let self else { return }
+        let zipDest = stageDir.appendingPathComponent("QuickBar.zip")
+        downloadFile(release.zipURL, to: zipDest) { zipRes in
             switch zipRes {
             case .failure(let err):
                 try? FileManager.default.removeItem(at: stageDir)
                 completion(.failure(err))
             case .success:
-                guard let shaAsset = release.sha256Asset else {
+                guard !release.sha256.isEmpty else {
                     completion(.success(zipDest))
                     return
                 }
-                let shaDest = stageDir.appendingPathComponent(shaAsset.name)
-                self.downloadFile(shaAsset.downloadURL, to: shaDest) { shaRes in
-                    switch shaRes {
-                    case .failure(let err):
+                do {
+                    let actual = try Self.sha256Hex(of: zipDest).lowercased()
+                    guard actual == release.sha256 else {
                         try? FileManager.default.removeItem(at: stageDir)
-                        completion(.failure(err))
-                    case .success:
-                        do {
-                            let expectedRaw = try String(contentsOf: shaDest, encoding: .utf8)
-                            let expected = expectedRaw.split { $0.isWhitespace }.first.map(String.init)?.lowercased() ?? ""
-                            let actual = try Self.sha256Hex(of: zipDest).lowercased()
-                            guard !expected.isEmpty, expected == actual else {
-                                try? FileManager.default.removeItem(at: stageDir)
-                                completion(.failure(NSError(domain: "QuickBarUpdate", code: 2, userInfo: [
-                                    NSLocalizedDescriptionKey: "安装包 SHA256 校验失败，已中止更新"
-                                ])))
-                                return
-                            }
-                            completion(.success(zipDest))
-                        } catch {
-                            try? FileManager.default.removeItem(at: stageDir)
-                            completion(.failure(error))
-                        }
+                        completion(.failure(NSError(domain: "QuickBarUpdate", code: 2, userInfo: [
+                            NSLocalizedDescriptionKey: "安装包 SHA256 校验失败，已中止更新"
+                        ])))
+                        return
                     }
+                    completion(.success(zipDest))
+                } catch {
+                    try? FileManager.default.removeItem(at: stageDir)
+                    completion(.failure(error))
                 }
             }
         }
@@ -282,6 +254,7 @@ final class UpdateManager {
 
     private func downloadFile(_ url: URL, to destination: URL, completion: @escaping (Result<Void, Error>) -> Void) {
         var req = URLRequest(url: url)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("QuickBar/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
 
         session.downloadTask(with: req) { tempURL, response, error in

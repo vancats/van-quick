@@ -26,6 +26,24 @@ echo "==> Building QuickBar v${NEW_VERSION} (self-test + zip + dmg)..."
 
 ZIP_PATH="$ROOT/dist/QuickBar.zip"
 SHA_PATH="$ROOT/dist/QuickBar.zip.sha256"
+MANIFEST_PATH="$ROOT/dist/latest.json"
+SHA256_VAL="$(awk '{print $1}' "$SHA_PATH")"
+
+python3 - "$NEW_VERSION" "$TAG" "$NOTES" "$REPO" "$SHA256_VAL" "$MANIFEST_PATH" <<'PY'
+import json, sys
+ver, tag, notes, repo, sha, out = sys.argv[1:]
+manifest = {
+    "version": ver,
+    "tag": tag,
+    "notes": notes,
+    "zipUrl": f"https://github.com/{repo}/releases/download/{tag}/QuickBar.zip",
+    "sha256": sha,
+}
+with open(out, "w", encoding="utf-8") as f:
+    json.dump(manifest, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
+echo "Generated $MANIFEST_PATH"
 
 # Commit VERSION if changed
 if ! git diff --quiet VERSION; then
@@ -83,7 +101,7 @@ if [[ "$EXIST_CODE" == "200" ]]; then
   ASSET_IDS="$(python3 - "$TMP_JSON" <<'PY'
 import json, sys
 for a in json.load(open(sys.argv[1])).get("assets", []):
-    if a.get("name") in ("QuickBar.zip", "QuickBar.zip.sha256"):
+    if a.get("name") in ("QuickBar.zip", "QuickBar.zip.sha256", "latest.json"):
         print(a["id"])
 PY
 )"
@@ -109,14 +127,16 @@ fi
 
 UPLOAD_BASE="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["upload_url"].split("{")[0])' "$TMP_JSON")"
 
-for asset in "$ZIP_PATH" "$SHA_PATH"; do
+for asset in "$ZIP_PATH" "$SHA_PATH" "$MANIFEST_PATH"; do
   name="$(basename "$asset")"
+  ctype="application/octet-stream"
+  [[ "$name" == *.json ]] && ctype="application/json"
   echo "==> Uploading ${name}..."
   UP_CODE="$(curl -sS -o /dev/null -w "%{http_code}" \
     -X POST \
     -H "Authorization: Bearer $GH_PASS" \
     -H "Accept: application/vnd.github+json" \
-    -H "Content-Type: application/octet-stream" \
+    -H "Content-Type: ${ctype}" \
     --data-binary "@${asset}" \
     "${UPLOAD_BASE}?name=${name}")"
   if [[ "$UP_CODE" != "201" ]]; then

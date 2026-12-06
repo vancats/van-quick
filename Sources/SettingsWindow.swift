@@ -136,8 +136,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private let showMenuBarCheckbox = NSButton(checkboxWithTitle: "在顶部菜单栏显示图标", target: nil, action: nil)
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "开机自动启动 QuickBar", target: nil, action: nil)
-    private let updateRepoField = NSTextField()
     private let autoUpdateCheckbox = NSButton(checkboxWithTitle: "每天自动检查一次更新", target: nil, action: nil)
+    private var currentUpdateRepo: String = AppConfig.defaultConfig.updateRepo
     private let statusLabel = NSTextField(labelWithString: "")
 
     init(
@@ -270,10 +270,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         root.addArrangedSubview(makeDivider())
 
-        // 4. Public GitHub Release update section
-        root.addArrangedSubview(sectionHeader("自动更新（GitHub Releases）"))
-        updateRepoField.placeholderString = "vancats/van-quick"
-        root.addArrangedSubview(formRow("更新仓库：", updateRepoField))
+        // 4. Update section
+        root.addArrangedSubview(sectionHeader("自动更新"))
 
         let checkBtn = NSButton(title: "立即检查更新", target: self, action: #selector(checkUpdateClicked))
         let verLabel = NSTextField(labelWithString: "当前版本 v\(UpdateManager.currentVersion)")
@@ -363,7 +361,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         showMenuBarCheckbox.state = config.showMenuBarIcon ? .on : .off
         launchAtLoginCheckbox.state = LaunchAtLoginStore.isEnabled ? .on : .off
-        updateRepoField.stringValue = config.updateRepo
+        currentUpdateRepo = config.updateRepo
         autoUpdateCheckbox.state = config.autoCheckUpdates ? .on : .off
         syncProviderVisibility()
     }
@@ -412,8 +410,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let provider = TranslationProvider.allCases[selectedIdx]
         let rawPrefix = prefixField.stringValue
         let prefix = rawPrefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "y " : rawPrefix
-        let rawRepo = updateRepoField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let repo = rawRepo.isEmpty ? AppConfig.defaultConfig.updateRepo : rawRepo
+        let repo = currentUpdateRepo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? AppConfig.defaultConfig.updateRepo
+            : currentUpdateRepo
 
         return AppConfig(
             translationProvider: provider,

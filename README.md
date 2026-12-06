@@ -6,6 +6,53 @@
 
 ---
 
+## 快速开始（构建与跨机复用）
+
+### 一键安装（推荐）
+- **发给 AI 一句话**：
+  > 帮我安装 https://github.com/vancats/van-quick-bar 并启动。
+- **或终端直接执行**：
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/vancats/van-quick-bar/main/install.sh | bash
+  ```
+  *(Apple Silicon 自动下载校验最新版免装 Xcode，Intel Mac 自动原生编译，同时配置开机自启并启动运行；强制源码编译可加 `-s -- --build`。)*
+
+### 环境要求
+- macOS 13.0+（Apple Silicon / Intel 均可原生编译）
+- 已安装 Xcode Command Line Tools：
+  ```bash
+  xcode-select --install
+  ```
+
+### 一键编译安装
+```bash
+git clone https://github.com/vancats/van-quick-bar.git
+cd van-quick-bar
+
+# 编译生成 /Applications/QuickBar.app、运行内置自检并自动启动/重启
+./build.sh --self-test --restart
+```
+
+### 构建与发版选项
+```bash
+./build.sh                          # 仅原生编译输出到 /Applications/QuickBar.app
+./build.sh --self-test --restart    # 编译 + 跑核心自检 + 启动或平滑重启
+./build.sh --dmg                    # 额外生成 dist/QuickBar.dmg（拖入 Applications 即可分发安装）
+./build.sh --zip                    # 额外生成 dist/QuickBar.zip 与 .sha256 校验文件
+./build.sh --universal              # 构建 arm64 + x86_64 通用二进制（需本机 SDK 支持双架构）
+./build.sh --output ./QuickBar.app  # 输出到自定义路径
+
+# 发布新版到 GitHub Release（自动编译、打包 zip+sha256、打 tag、上传资产）
+./release.sh 1.0.1 "本次更新内容说明"
+```
+
+> **跨机拷贝提示**：由于使用本地 ad-hoc 签名（无 Apple Developer ID 公证），如果将 `QuickBar.dmg` 直接拷贝到另一台 Mac 首次打开遇到系统拦截，右键选择「打开」或执行以下命令即可：
+> ```bash
+> xattr -cr /Applications/QuickBar.app
+> ```
+
+---
+
 ## 核心特性
 
 ### 1. 统一搜索排序：应用 → 文件 → Chrome Google 搜索
@@ -56,53 +103,6 @@
 | `⌘ + ,`（搜索框打开时） | 打开 QuickBar 设置窗口 |
 | `Esc` | 收起搜索框 / 取消快捷键录制 |
 | `⌘ + W`（设置窗口内） | 关闭设置窗口 |
-
----
-
-## 快速开始（构建与跨机复用）
-
-### 一键安装（推荐）
-- **发给 AI 一句话**：
-  > 帮我安装 https://github.com/vancats/van-quick-bar 并启动。
-- **或终端直接执行**：
-  ```bash
-  curl -fsSL https://raw.githubusercontent.com/vancats/van-quick-bar/main/install.sh | bash
-  ```
-  *(Apple Silicon 自动下载校验最新版免装 Xcode，Intel Mac 自动原生编译，同时配置开机自启并启动运行；强制源码编译可加 `-s -- --build`。)*
-
-### 环境要求
-- macOS 13.0+（Apple Silicon / Intel 均可原生编译）
-- 已安装 Xcode Command Line Tools：
-  ```bash
-  xcode-select --install
-  ```
-
-### 一键编译安装
-```bash
-git clone https://github.com/vancats/van-quick-bar.git
-cd van-quick-bar
-
-# 编译生成 /Applications/QuickBar.app、运行内置自检并自动启动/重启
-./build.sh --self-test --restart
-```
-
-### 构建与发版选项
-```bash
-./build.sh                          # 仅原生编译输出到 /Applications/QuickBar.app
-./build.sh --self-test --restart    # 编译 + 跑核心自检 + 启动或平滑重启
-./build.sh --dmg                    # 额外生成 dist/QuickBar.dmg（拖入 Applications 即可分发安装）
-./build.sh --zip                    # 额外生成 dist/QuickBar.zip 与 .sha256 校验文件
-./build.sh --universal              # 构建 arm64 + x86_64 通用二进制（需本机 SDK 支持双架构）
-./build.sh --output ./QuickBar.app  # 输出到自定义路径
-
-# 发布新版到 GitHub Release（自动编译、打包 zip+sha256、打 tag、上传资产）
-./release.sh 1.0.1 "本次更新内容说明"
-```
-
-> **跨机拷贝提示**：由于使用本地 ad-hoc 签名（无 Apple Developer ID 公证），如果将 `QuickBar.dmg` 直接拷贝到另一台 Mac 首次打开遇到系统拦截，右键选择「打开」或执行以下命令即可：
-> ```bash
-> xattr -cr /Applications/QuickBar.app
-> ```
 
 ---
 

@@ -60,6 +60,11 @@
 
 ## 快速开始（构建与跨机复用）
 
+### 让 AI 一句话自动安装（推荐）
+在新 Mac 上直接复制下面这句话发给任意 AI 助手即可完成安装：
+
+> 请帮我从 https://github.com/vancats/van-quick 安装 macOS 启动器 QuickBar：克隆到临时目录后执行 `./build.sh --self-test --restart` 原生编译安装到 `/Applications/QuickBar.app` 并配置开机自启（如本机未安装 Xcode Command Line Tools，则改为下载最新 GitHub Release 的 `QuickBar.zip` 解压到 `/Applications`、执行 `xattr -cr /Applications/QuickBar.app` 后启动），完成后帮我检查运行状态并提醒处理 Spotlight `⌘+Space` 冲突及填写翻译 API 配置。
+
 ### 环境要求
 - macOS 13.0+（Apple Silicon / Intel 均可原生编译）
 - 已安装 Xcode Command Line Tools：

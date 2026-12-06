@@ -16,8 +16,6 @@
   - 自动生成高清 `AppIcon.icns` 应用图标、`Info.plist`、`PkgInfo` 与本地签名
   - 单实例保护（已运行时再次打开 `/Applications/QuickBar.app` 会直接呼出搜索框）
   - 菜单栏支持：编辑配置文件、**重载配置**（免重启生效）、重新扫描应用、**开机自动启动**开关
-- **附带 `OptVolumeKeys`（可选）**
-  - 独立轻量后台服务，提供 `Option + F10 / F11 / F12` 静音与音量 `±10%` 控制
 
 ## 快速开始（跨机复用）
 
@@ -57,16 +55,3 @@ cd van-quick
 ```
 
 修改保存后，在顶部菜单栏点击 **重载配置** 即可生效。
-
-## 可选：安装音量快捷键（`Option + F10 / F11 / F12`）
-
-```bash
-./OptVolumeKeys/install.sh
-```
-
-卸载音量服务：
-
-```bash
-launchctl bootout gui/$(id -u)/me.vancats.opt-volume-keys
-rm -f ~/Library/LaunchAgents/me.vancats.opt-volume-keys.plist
-```

@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 
 enum SearchItemKind {
@@ -30,6 +31,13 @@ final class SearchEngine: NSObject {
     private var usage: [String: Int] = ConfigStore.loadUsage()
     private var fileQuery: NSMetadataQuery?
     private var fileObserverTokens: [NSObjectProtocol] = []
+    private let appDirectories: [String]
+    private var dirWatchers: [String: DispatchSourceFileSystemObject] = [:]
+    private let watchQueue = DispatchQueue(label: "me.vancats.quickbar.appwatch", qos: .utility)
+    private var reloadDebounceWork: DispatchWorkItem?
+    private var lastDirMtimes: [String: Date] = [:]
+    private var lastAppScanAt: Date = .distantPast
+    var onAppsReloaded: (() -> Void)?
     let currency = CurrencyConverter()
 
     static let chromeURL = URL(fileURLWithPath: "/Applications/Google Chrome.app")
@@ -59,19 +67,104 @@ final class SearchEngine: NSObject {
             ?? NSImage()
     }()
 
-    override init() {
-        super.init()
-        reloadApps()
-    }
-
-    func reloadApps() {
-        let fm = FileManager.default
-        let dirs = [
+    init(appDirectories: [String]? = nil) {
+        self.appDirectories = appDirectories ?? [
             "/Applications",
             "/System/Applications",
             "/System/Applications/Utilities",
             (NSHomeDirectory() as NSString).appendingPathComponent("Applications"),
         ]
+        super.init()
+        reloadApps()
+        startWatchingAppDirectories()
+    }
+
+    deinit {
+        reloadDebounceWork?.cancel()
+        for source in dirWatchers.values {
+            source.cancel()
+        }
+        dirWatchers.removeAll()
+    }
+
+    func reloadApps() {
+        let found = Self.scanApps(in: appDirectories)
+        self.apps = found
+        self.lastDirMtimes = Self.snapshotMtimes(for: appDirectories)
+        self.lastAppScanAt = Date()
+        startWatchingAppDirectories()
+    }
+
+    func reloadAppsIfNeeded() {
+        let currentMtimes = Self.snapshotMtimes(for: appDirectories)
+        let mtimeChanged = currentMtimes != lastDirMtimes
+        let expired = Date().timeIntervalSince(lastAppScanAt) >= 60
+        guard mtimeChanged || expired else { return }
+        scheduleAppReload(delay: 0)
+    }
+
+    private func startWatchingAppDirectories() {
+        for dir in appDirectories where dirWatchers[dir] == nil {
+            let fd = open(dir, O_EVTONLY)
+            guard fd >= 0 else { continue }
+            let source = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: fd,
+                eventMask: [.write, .rename, .delete],
+                queue: watchQueue
+            )
+            source.setEventHandler { [weak self] in
+                self?.scheduleAppReload(delay: 0.3)
+            }
+            source.setCancelHandler {
+                close(fd)
+            }
+            dirWatchers[dir] = source
+            source.resume()
+        }
+    }
+
+    private func scheduleAppReload(delay: TimeInterval) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.reloadDebounceWork?.cancel()
+            let dirs = self.appDirectories
+            let work = DispatchWorkItem { [weak self] in
+                self?.watchQueue.async {
+                    let found = Self.scanApps(in: dirs)
+                    let mtimes = Self.snapshotMtimes(for: dirs)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self else { return }
+                        self.apps = found
+                        self.lastDirMtimes = mtimes
+                        self.lastAppScanAt = Date()
+                        self.startWatchingAppDirectories()
+                        self.onAppsReloaded?()
+                    }
+                }
+            }
+            self.reloadDebounceWork = work
+            if delay > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            } else {
+                work.perform()
+            }
+        }
+    }
+
+    private static func snapshotMtimes(for dirs: [String]) -> [String: Date] {
+        let fm = FileManager.default
+        var map: [String: Date] = [:]
+        for dir in dirs {
+            if let attrs = try? fm.attributesOfItem(atPath: dir),
+               let mtime = attrs[.modificationDate] as? Date {
+                map[dir] = mtime
+            }
+        }
+        return map
+    }
+
+    private static func scanApps(in dirs: [String]) -> [AppEntry] {
+        let fm = FileManager.default
         var seen = Set<String>()
         var found: [AppEntry] = []
 
@@ -102,10 +195,10 @@ final class SearchEngine: NSObject {
                 }
             }
         }
-        self.apps = found
+        return found
     }
 
-    private func makeAppEntry(display: String, url: URL) -> AppEntry {
+    private static func makeAppEntry(display: String, url: URL) -> AppEntry {
         let lower = display.lowercased()
         let parts = lower.split { !$0.isLetter && !$0.isNumber }
         let initials = parts.compactMap { $0.first }.map(String.init).joined()

@@ -163,6 +163,16 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         super.init()
         setupUI()
         setupLocalKeyMonitor()
+        engine.onAppsReloaded = { [weak self] in
+            guard let self, self.panel.isVisible else { return }
+            let raw = self.searchField.stringValue
+            let prefix = self.config.translatePrefix
+            if !prefix.isEmpty && raw.lowercased().hasPrefix(prefix.lowercased()) { return }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            self.appItems = self.engine.searchApps(query: trimmed, limit: 5)
+            self.rebuildCombinedList(query: trimmed)
+        }
     }
 
     func updateConfig(_ newConfig: AppConfig) {
@@ -288,6 +298,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             hide()
             return
         }
+
+        engine.reloadAppsIfNeeded()
 
         let initial = prefill ?? ""
         searchField.stringValue = initial
@@ -1136,12 +1148,28 @@ func runSelfTest() {
     assert(QuickTools.match(query: "70kg").first?.title == "154.32 lb")
     print("[PASS] QuickTools (timestamp, IP, color, dev utils, units) & placeholder sync verified")
 
-    // 4. App search + Settings trigger
+    // 4. App search + dynamic directory watcher + Settings trigger
     let engine = SearchEngine()
     let appResults = engine.searchApps(query: "safari")
     assert(!appResults.isEmpty, "Expected to find Safari app")
     assert(engine.settingsItemIfMatched(query: "设置") != nil && engine.settingsItemIfMatched(query: "settings") != nil)
-    print("[PASS] App search & settings trigger verified (top app: \(appResults[0].title))")
+
+    // Verify newly installed .app triggers automatic in-memory refresh via DispatchSource
+    let tmpAppsDir = FileManager.default.temporaryDirectory.appendingPathComponent("qb-appwatch-\(UUID().uuidString)")
+    try! FileManager.default.createDirectory(at: tmpAppsDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpAppsDir) }
+    let watchEngine = SearchEngine(appDirectories: [tmpAppsDir.path])
+    assert(watchEngine.searchApps(query: "FreshDemo").isEmpty, "Expected empty before install")
+    var watchedReloaded = false
+    watchEngine.onAppsReloaded = { watchedReloaded = true }
+    let fakeApp = tmpAppsDir.appendingPathComponent("FreshDemo.app")
+    try! FileManager.default.createDirectory(at: fakeApp, withIntermediateDirectories: true)
+    let wDeadline = Date().addingTimeInterval(3)
+    while !watchedReloaded && Date() < wDeadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+    assert(watchedReloaded && !watchEngine.searchApps(query: "FreshDemo").isEmpty, "Expected auto-reload to detect newly added .app")
+    print("[PASS] App search, auto-watch refresh & settings trigger verified (top app: \(appResults[0].title))")
 
     // 5. Translation + Spotlight file search
     let cfg = ConfigStore.loadConfig()

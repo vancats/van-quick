@@ -6,6 +6,7 @@ enum SearchItemKind {
     case file(URL)
     case googleSearch(String)
     case translation(copyText: String, speakText: String)
+    case copyText(String)
     case openSettings
     case status
 }
@@ -45,6 +46,10 @@ final class SearchEngine: NSObject {
 
     lazy var settingsIcon: NSImage = {
         NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil) ?? NSImage()
+    }()
+
+    lazy var calcIcon: NSImage = {
+        NSImage(systemSymbolName: "equal.square", accessibilityDescription: nil) ?? NSImage()
     }()
 
     override init() {
@@ -98,6 +103,16 @@ final class SearchEngine: NSObject {
         let parts = lower.split { !$0.isLetter && !$0.isNumber }
         let initials = parts.compactMap { $0.first }.map(String.init).joined()
         return AppEntry(name: display, lowerName: lower, initials: initials, url: url)
+    }
+
+    func mathItemIfMatched(query: String) -> SearchItem? {
+        guard let res = MathCalculator.evaluate(query) else { return nil }
+        return SearchItem(
+            title: "= \(res.formattedValue)",
+            subtitle: "\(res.expression)  ·  Enter 复制 \(res.copyValue)",
+            icon: calcIcon,
+            kind: .copyText(res.copyValue)
+        )
     }
 
     func settingsItemIfMatched(query: String) -> SearchItem? {

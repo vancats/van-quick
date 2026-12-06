@@ -6,3 +6,4 @@ dist/
 *.iconset/
 config.json
 usage.json
+history.json

@@ -210,6 +210,7 @@ final class ConfigStore {
 
     static var configURL: URL { supportDir.appendingPathComponent("config.json") }
     static var usageURL: URL { supportDir.appendingPathComponent("usage.json") }
+    static var historyURL: URL { supportDir.appendingPathComponent("history.json") }
 
     static func ensureDir() {
         try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
@@ -249,6 +250,33 @@ final class ConfigStore {
         map[key, default: 0] += 1
         if let data = try? JSONEncoder().encode(map) {
             try? data.write(to: usageURL, options: .atomic)
+        }
+    }
+
+    static func loadHistory() -> [String] {
+        guard let data = try? Data(contentsOf: historyURL),
+              let list = try? JSONDecoder().decode([String].self, from: data) else {
+            return []
+        }
+        return list
+    }
+
+    static func mergeHistory(_ query: String, into existing: [String], limit: Int = 30) -> [String] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return existing }
+        var next = existing.filter { $0 != trimmed }
+        next.insert(trimmed, at: 0)
+        if next.count > limit {
+            next = Array(next.prefix(limit))
+        }
+        return next
+    }
+
+    static func saveHistory(_ list: [String]) {
+        ensureDir()
+        if let data = try? JSONEncoder().encode(list) {
+            try? data.write(to: historyURL, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: historyURL.path)
         }
     }
 }

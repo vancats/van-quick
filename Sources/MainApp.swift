@@ -139,6 +139,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     private var appItems: [SearchItem] = []
     private var fileItems: [SearchItem] = []
     private var selectedIndex: Int = 0
+    private var history: [String] = ConfigStore.loadHistory()
+    private var historyIndex: Int = -1
+    private var isBrowsingHistory: Bool = false
+    private var draftBeforeHistory: String = ""
     private var debounceWork: DispatchWorkItem?
     private var fileDebounceWork: DispatchWorkItem?
     private var localKeyMonitor: Any?
@@ -253,6 +257,17 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
                     return nil
                 }
             }
+            // Option + Up/Down navigates input history at any time without clashing with result selection
+            let navMods = mods.subtracting([.numericPad, .function])
+            if navMods == .option {
+                if event.keyCode == UInt16(kVK_UpArrow) {
+                    self.stepHistory(older: true)
+                    return nil
+                } else if event.keyCode == UInt16(kVK_DownArrow) {
+                    self.stepHistory(older: false)
+                    return nil
+                }
+            }
             return event
         }
     }
@@ -269,6 +284,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         appItems = []
         fileItems = []
         selectedIndex = 0
+        historyIndex = -1
+        isBrowsingHistory = false
+        draftBeforeHistory = ""
         updateListUI()
 
         positionPanel()
@@ -316,16 +334,27 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
 
     func controlTextDidChange(_ obj: Notification) {
+        isBrowsingHistory = false
+        historyIndex = -1
         handleQueryChange(searchField.stringValue)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         switch commandSelector {
         case #selector(NSResponder.moveDown(_:)):
-            moveSelection(delta: 1)
+            if isBrowsingHistory {
+                stepHistory(older: false)
+            } else {
+                moveSelection(delta: 1)
+            }
             return true
         case #selector(NSResponder.moveUp(_:)):
-            moveSelection(delta: -1)
+            let emptyInput = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if emptyInput || isBrowsingHistory {
+                stepHistory(older: true)
+            } else {
+                moveSelection(delta: -1)
+            }
             return true
         case #selector(NSResponder.insertNewline(_:)):
             let cmd = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false
@@ -336,6 +365,48 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             return true
         default:
             return false
+        }
+    }
+
+    private func stepHistory(older: Bool) {
+        guard !history.isEmpty else { return }
+        if !isBrowsingHistory {
+            guard older else { return }
+            draftBeforeHistory = searchField.stringValue
+            isBrowsingHistory = true
+            historyIndex = 0
+        } else if older {
+            if historyIndex + 1 < history.count {
+                historyIndex += 1
+            } else {
+                return
+            }
+        } else {
+            if historyIndex > 0 {
+                historyIndex -= 1
+            } else {
+                isBrowsingHistory = false
+                historyIndex = -1
+                applyProgrammaticQuery(draftBeforeHistory)
+                return
+            }
+        }
+        applyProgrammaticQuery(history[historyIndex])
+    }
+
+    private func applyProgrammaticQuery(_ text: String) {
+        searchField.stringValue = text
+        if let editor = searchField.currentEditor() {
+            editor.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+        }
+        handleQueryChange(text)
+    }
+
+    private func recordCurrentQueryToHistory() {
+        let updated = ConfigStore.mergeHistory(searchField.stringValue, into: history)
+        if updated != history {
+            history = updated
+            ConfigStore.saveHistory(history)
         }
     }
 
@@ -420,6 +491,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     private func rebuildCombinedList(query: String) {
         var combined: [SearchItem] = []
+        if let mathItem = engine.mathItemIfMatched(query: query) {
+            combined.append(mathItem)
+        }
         if let settingsItem = engine.settingsItemIfMatched(query: query) {
             combined.append(settingsItem)
         }
@@ -480,6 +554,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         let item = currentItems[selectedIndex]
         switch item.kind {
         case .app(let url):
+            recordCurrentQueryToHistory()
             engine.recordAppLaunch(url)
             if cmdPressed {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -488,6 +563,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             }
             hide()
         case .file(let url):
+            recordCurrentQueryToHistory()
             if cmdPressed {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             } else {
@@ -495,6 +571,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             }
             hide()
         case .googleSearch(let query):
+            recordCurrentQueryToHistory()
             engine.openGoogleInChrome(query)
             hide()
         case .translation(let copyText, let speakText):
@@ -504,8 +581,16 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
                 proc.arguments = [speakText]
                 try? proc.run()
             } else if !copyText.isEmpty {
+                recordCurrentQueryToHistory()
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(copyText, forType: .string)
+                hide()
+            }
+        case .copyText(let text):
+            if !text.isEmpty {
+                recordCurrentQueryToHistory()
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
                 hide()
             }
         case .openSettings:
@@ -950,6 +1035,21 @@ func runSelfTest() {
     defer { try? FileManager.default.removeItem(at: shaProbeURL) }
     assert((try? UpdateManager.sha256Hex(of: shaProbeURL)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
     print("[PASS] UpdateManager manifest, version compare & SHA256 verified")
+
+    // 3c. MathCalculator & history merge verification
+    assert(MathCalculator.evaluate("12+13*123")?.copyValue == "1611")
+    assert(MathCalculator.evaluate("(100 - 25) / 3")?.copyValue == "25")
+    assert(MathCalculator.evaluate("0.1 + 0.2")?.copyValue == "0.3")
+    assert(MathCalculator.evaluate("2^10")?.copyValue == "1024")
+    assert(MathCalculator.evaluate("50% * 200")?.copyValue == "100")
+    assert(MathCalculator.evaluate("123") == nil)
+    assert(MathCalculator.evaluate("12+") == nil)
+    assert(MathCalculator.evaluate("1/0") == nil)
+    assert(MathCalculator.evaluate("(1+2") == nil)
+    let h1 = ConfigStore.mergeHistory("b", into: ConfigStore.mergeHistory("a", into: []))
+    let h2 = ConfigStore.mergeHistory("a", into: h1)
+    assert(h2 == ["a", "b"], "History dedupe/order failed: \(h2)")
+    print("[PASS] MathCalculator & history memory verified")
 
     // 4. App search + Settings trigger
     let engine = SearchEngine()

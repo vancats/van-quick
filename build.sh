@@ -68,6 +68,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 SOURCES=(
   "$ROOT/Sources/Config.swift"
+  "$ROOT/Sources/MathCalculator.swift"
   "$ROOT/Sources/YoudaoTranslator.swift"
   "$ROOT/Sources/SearchEngine.swift"
   "$ROOT/Sources/UpdateManager.swift"

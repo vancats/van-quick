@@ -7,6 +7,49 @@ final class LauncherPanel: NSPanel {
     override var canBecomeMain: Bool { true }
 }
 
+final class LauncherSurfaceView: NSVisualEffectView {
+    private let tintLayer = CALayer()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        material = .popover
+        blendingMode = .behindWindow
+        state = .active
+        wantsLayer = true
+        layer?.cornerRadius = 14
+        layer?.masksToBounds = true
+        layer?.borderWidth = 1.0
+        layer?.addSublayer(tintLayer)
+        applyColors()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        tintLayer.frame = bounds
+        CATransaction.commit()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColors()
+    }
+
+    private func applyColors() {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        // High-opacity surface keeps text crisp even over bright or busy full-screen video
+        tintLayer.backgroundColor = isDark
+            ? NSColor(calibratedWhite: 0.11, alpha: 0.94).cgColor
+            : NSColor(calibratedWhite: 0.98, alpha: 0.95).cgColor
+        layer?.borderColor = isDark
+            ? NSColor(calibratedWhite: 1.0, alpha: 0.18).cgColor
+            : NSColor(calibratedWhite: 0.0, alpha: 0.14).cgColor
+    }
+}
+
 final class ResultRowView: NSView {
     private let iconView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
@@ -16,7 +59,7 @@ final class ResultRowView: NSView {
     var isSelected: Bool = false {
         didSet {
             layer?.backgroundColor = isSelected
-                ? NSColor.controlAccentColor.withAlphaComponent(0.28).cgColor
+                ? NSColor.controlAccentColor.withAlphaComponent(0.36).cgColor
                 : NSColor.clear.cgColor
         }
     }
@@ -134,16 +177,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.delegate = self
 
-        let visualEffect = NSVisualEffectView(frame: panel.contentView!.bounds)
+        let visualEffect = LauncherSurfaceView(frame: panel.contentView!.bounds)
         visualEffect.autoresizingMask = [.width, .height]
-        visualEffect.material = .hudWindow
-        visualEffect.blendingMode = .behindWindow
-        visualEffect.state = .active
-        visualEffect.wantsLayer = true
-        visualEffect.layer?.cornerRadius = 14
-        visualEffect.layer?.masksToBounds = true
-        visualEffect.layer?.borderWidth = 0.5
-        visualEffect.layer?.borderColor = NSColor.separatorColor.cgColor
 
         searchField.isBordered = false
         searchField.isBezeled = false
@@ -151,7 +186,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         searchField.focusRingType = .none
         searchField.font = .systemFont(ofSize: 22, weight: .regular)
         searchField.textColor = .labelColor
-        searchField.placeholderString = "搜索应用、文件、Google，输入 y 翻译，按 ⌘, 打开设置…"
+        searchField.placeholderAttributedString = NSAttributedString(
+            string: "搜索应用、文件、Google，输入 y 翻译，按 ⌘, 打开设置…",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 21, weight: .regular),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+        )
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
 

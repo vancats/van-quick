@@ -64,6 +64,7 @@ SOURCES=(
   "$ROOT/Sources/Config.swift"
   "$ROOT/Sources/YoudaoTranslator.swift"
   "$ROOT/Sources/SearchEngine.swift"
+  "$ROOT/Sources/SettingsWindow.swift"
   "$ROOT/Sources/MainApp.swift"
 )
 

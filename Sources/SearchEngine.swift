@@ -6,6 +6,7 @@ enum SearchItemKind {
     case file(URL)
     case googleSearch(String)
     case translation(copyText: String, speakText: String)
+    case openSettings
     case status
 }
 
@@ -40,6 +41,10 @@ final class SearchEngine: NSObject {
 
     lazy var translateIcon: NSImage = {
         NSImage(systemSymbolName: "character.book.closed", accessibilityDescription: nil) ?? NSImage()
+    }()
+
+    lazy var settingsIcon: NSImage = {
+        NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil) ?? NSImage()
     }()
 
     override init() {
@@ -93,6 +98,20 @@ final class SearchEngine: NSObject {
         let parts = lower.split { !$0.isLetter && !$0.isNumber }
         let initials = parts.compactMap { $0.first }.map(String.init).joined()
         return AppEntry(name: display, lowerName: lower, initials: initials, url: url)
+    }
+
+    func settingsItemIfMatched(query: String) -> SearchItem? {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let triggers = ["设置", "偏好", "quickbar", "settings", "prefs", "preferences", "config"]
+        guard triggers.contains(where: { $0.hasPrefix(q) || q == $0 }), q.count >= 2 else {
+            return nil
+        }
+        return SearchItem(
+            title: "打开 QuickBar 设置",
+            subtitle: "调整翻译来源、快捷键与菜单栏图标显示 (⌘,)",
+            icon: settingsIcon,
+            kind: .openSettings
+        )
     }
 
     func searchApps(query: String, limit: Int = 5) -> [SearchItem] {

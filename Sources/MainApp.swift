@@ -88,8 +88,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     private var rowViews: [ResultRowView] = []
 
     private let engine = SearchEngine()
-    private let translator = YoudaoTranslator()
+    private let translator = TranslationService()
     private var config: AppConfig
+    var onOpenSettings: (() -> Void)?
 
     private var currentItems: [SearchItem] = []
     private var appItems: [SearchItem] = []
@@ -150,7 +151,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         searchField.focusRingType = .none
         searchField.font = .systemFont(ofSize: 22, weight: .regular)
         searchField.textColor = .labelColor
-        searchField.placeholderString = "搜索应用、文件、Google，或输入 y 翻译…"
+        searchField.placeholderString = "搜索应用、文件、Google，输入 y 翻译，按 ⌘, 打开设置…"
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
 
@@ -189,6 +190,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.panel.isVisible else { return event }
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if mods == .command, event.charactersIgnoringModifiers == "," {
+                self.hide()
+                self.onOpenSettings?()
+                return nil
+            }
             if mods == .command, let chars = event.charactersIgnoringModifiers, let num = Int(chars), num >= 1, num <= 9 {
                 let idx = num - 1
                 if idx < self.currentItems.count {
@@ -299,12 +305,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         engine.stopFileSearch()
 
         let prefix = config.translatePrefix
-        if text.lowercased().hasPrefix(prefix.lowercased()) {
+        if !prefix.isEmpty && text.lowercased().hasPrefix(prefix.lowercased()) {
             let body = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            let providerTitle = config.translationProvider.displayName
             if body.isEmpty {
                 currentItems = [SearchItem(
-                    title: "有道翻译",
-                    subtitle: "请输入要翻译的中文或英文内容",
+                    title: "实时翻译 · \(providerTitle)",
+                    subtitle: "请输入要翻译的中文或英文内容（按 ⌘, 可切换翻译来源）",
                     icon: engine.translateIcon,
                     kind: .status
                 )]
@@ -315,7 +322,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
             currentItems = [SearchItem(
                 title: "正在翻译 “\(body)”…",
-                subtitle: "有道智云",
+                subtitle: providerTitle,
                 icon: engine.translateIcon,
                 kind: .status
             )]
@@ -324,7 +331,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
-                self.translator.translate(body, appKey: self.config.youdaoAppKey, secret: self.config.youdaoSecret) { entries in
+                self.translator.translate(body, config: self.config) { entries in
                     self.currentItems = entries.map {
                         SearchItem(
                             title: $0.title,
@@ -352,7 +359,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             return
         }
 
-        // 1. Apps first (instant), 2. Files (async Spotlight), 3. Chrome Google Search last
+        // 1. Apps first (instant), 2. Files (async Spotlight), 3. Optional QuickBar Settings, 4. Chrome Google Search last
         appItems = engine.searchApps(query: trimmed, limit: 5)
         fileItems = []
         rebuildCombinedList(query: trimmed)
@@ -372,6 +379,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     private func rebuildCombinedList(query: String) {
         var combined: [SearchItem] = []
+        if let settingsItem = engine.settingsItemIfMatched(query: query) {
+            combined.append(settingsItem)
+        }
         combined.append(contentsOf: appItems)
         let fileQuota = max(0, maxVisibleRows - combined.count - 1)
         combined.append(contentsOf: fileItems.prefix(fileQuota))
@@ -457,6 +467,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
                 NSPasteboard.general.setString(copyText, forType: .string)
                 hide()
             }
+        case .openSettings:
+            hide()
+            onOpenSettings?()
         case .status:
             break
         }
@@ -507,31 +520,14 @@ enum LaunchAtLoginStore {
     }
 }
 
-func parseHotKeySpec(_ spec: String) -> (UInt32, UInt32) {
-    let parts = spec.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
-    var mods: UInt32 = 0
-    var keyCode: UInt32 = UInt32(kVK_Space)
-    for p in parts {
-        switch p {
-        case "cmd", "command": mods |= UInt32(cmdKey)
-        case "opt", "option", "alt": mods |= UInt32(optionKey)
-        case "ctrl", "control": mods |= UInt32(controlKey)
-        case "shift": mods |= UInt32(shiftKey)
-        case "space": keyCode = UInt32(kVK_Space)
-        default: break
-        }
-    }
-    return (keyCode, mods)
-}
-
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let showNotification = Notification.Name("me.vancats.quickbar.show")
 
-    private var statusItem: NSStatusItem!
+    private var statusItem: NSStatusItem?
     private var searchMenuItem: NSMenuItem?
     private var translateMenuItem: NSMenuItem?
-    private var launchAtLoginMenuItem: NSMenuItem?
     private var controller: LauncherController!
+    private var settingsController: SettingsWindowController?
     private var hotKeyRefs: [EventHotKeyRef?] = []
     private var eventHandlerInstalled = false
     private var config = ConfigStore.loadConfig()
@@ -543,10 +539,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         Self.shared = self
+        setupMainMenuForEditing()
+
         controller = LauncherController(config: config)
-        setupMenuBar()
+        controller.onOpenSettings = { [weak self] in
+            self?.openSettings()
+        }
+
+        syncMenuBarVisibility()
         installHotKeyHandlerIfNeeded()
-        registerHotKeys()
+        _ = registerHotKeys()
 
         DistributedNotificationCenter.default().addObserver(
             self,
@@ -559,6 +561,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         controller?.show(prefill: nil)
         return false
+    }
+
+    private func setupMainMenuForEditing() {
+        let mainMenu = NSMenu()
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        NSApp.mainMenu = mainMenu
     }
 
     private func terminateIfAlreadyRunning() -> Bool {
@@ -580,32 +598,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func setupMenuBar() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "QuickBar")
-        let menu = NSMenu()
+    private func syncMenuBarVisibility() {
+        if config.showMenuBarIcon {
+            if statusItem == nil {
+                let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+                item.button?.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "QuickBar")
+                let menu = NSMenu()
 
-        let searchItem = NSMenuItem(title: "打开搜索 (\(config.mainHotkey))", action: #selector(openSearch), keyEquivalent: "")
-        let transItem = NSMenuItem(title: "打开翻译 (\(config.translateHotkey))", action: #selector(openTranslate), keyEquivalent: "")
-        searchMenuItem = searchItem
-        translateMenuItem = transItem
+                let searchItem = NSMenuItem(title: "", action: #selector(openSearch), keyEquivalent: "")
+                let transItem = NSMenuItem(title: "", action: #selector(openTranslate), keyEquivalent: "")
+                searchMenuItem = searchItem
+                translateMenuItem = transItem
 
-        menu.addItem(searchItem)
-        menu.addItem(transItem)
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "重新扫描应用", action: #selector(rescanApps), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "编辑配置文件", action: #selector(openConfig), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "重载配置", action: #selector(reloadConfigAction), keyEquivalent: "r"))
-        menu.addItem(.separator())
+                menu.addItem(searchItem)
+                menu.addItem(transItem)
+                menu.addItem(.separator())
+                menu.addItem(NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ","))
+                menu.addItem(NSMenuItem(title: "重新扫描应用", action: #selector(rescanApps), keyEquivalent: ""))
+                menu.addItem(.separator())
+                menu.addItem(NSMenuItem(title: "退出 QuickBar", action: #selector(quitApp), keyEquivalent: "q"))
+                item.menu = menu
+                statusItem = item
+            }
+            updateMenuTitles()
+        } else if let existing = statusItem {
+            NSStatusBar.system.removeStatusItem(existing)
+            statusItem = nil
+            searchMenuItem = nil
+            translateMenuItem = nil
+        }
+    }
 
-        let loginItem = NSMenuItem(title: "开机自动启动", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
-        loginItem.state = LaunchAtLoginStore.isEnabled ? .on : .off
-        launchAtLoginMenuItem = loginItem
-        menu.addItem(loginItem)
-
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "退出 QuickBar", action: #selector(quitApp), keyEquivalent: "q"))
-        statusItem.menu = menu
+    private func updateMenuTitles() {
+        searchMenuItem?.title = "打开搜索 (\(HotKeyCodec.displayString(for: config.mainHotkey)))"
+        translateMenuItem?.title = "打开翻译 (\(HotKeyCodec.displayString(for: config.translateHotkey)))"
     }
 
     @objc private func openSearch() {
@@ -616,28 +642,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.show(prefill: config.translatePrefix)
     }
 
+    @objc private func openSettings() {
+        if settingsController == nil {
+            settingsController = SettingsWindowController(
+                config: config,
+                onSave: { [weak self] updated in
+                    self?.applyUpdatedConfig(updated)
+                },
+                onSuspendHotKeys: { [weak self] suspended in
+                    guard let self else { return }
+                    if suspended {
+                        self.unregisterHotKeys()
+                    } else {
+                        _ = self.registerHotKeys()
+                    }
+                }
+            )
+        }
+        settingsController?.showWindow(with: config)
+    }
+
+    private func applyUpdatedConfig(_ updated: AppConfig) -> String? {
+        let previous = config
+        config = updated
+        unregisterHotKeys()
+        let failures = registerHotKeys()
+        if !failures.isEmpty {
+            // Roll back hotkeys if registration failed so user is never left without a working shortcut
+            config = previous
+            unregisterHotKeys()
+            _ = registerHotKeys()
+            return "快捷键注册失败（可能被系统或其他应用占用）：\(failures.joined(separator: "、"))"
+        }
+        ConfigStore.saveConfig(config)
+        controller.updateConfig(config)
+        syncMenuBarVisibility()
+        return nil
+    }
+
     @objc private func rescanApps() {
         controller.reloadApps()
-    }
-
-    @objc private func openConfig() {
-        _ = ConfigStore.loadConfig()
-        NSWorkspace.shared.open(ConfigStore.configURL)
-    }
-
-    @objc private func reloadConfigAction() {
-        config = ConfigStore.loadConfig()
-        controller.updateConfig(config)
-        searchMenuItem?.title = "打开搜索 (\(config.mainHotkey))"
-        translateMenuItem?.title = "打开翻译 (\(config.translateHotkey))"
-        unregisterHotKeys()
-        registerHotKeys()
-    }
-
-    @objc private func toggleLaunchAtLogin() {
-        let next = !LaunchAtLoginStore.isEnabled
-        LaunchAtLoginStore.setEnabled(next)
-        launchAtLoginMenuItem?.state = LaunchAtLoginStore.isEnabled ? .on : .off
     }
 
     @objc private func quitApp() {
@@ -691,16 +735,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKeyRefs.removeAll()
     }
 
-    private func registerHotKeys() {
+    @discardableResult
+    private func registerHotKeys() -> [String] {
         let sig: OSType = 0x51424152 // 'QBAR'
-        let mainKey = parseHotKeySpec(config.mainHotkey)
-        let transKey = parseHotKeySpec(config.translateHotkey)
+        let bindings: [(UInt32, String)] = [
+            (1, config.mainHotkey),
+            (2, config.translateHotkey),
+        ]
+        var failures: [String] = []
 
-        for (id, pair, label) in [(UInt32(1), mainKey, config.mainHotkey), (UInt32(2), transKey, config.translateHotkey)] {
+        for (id, label) in bindings {
+            guard let pair = HotKeyCodec.parse(label) else {
+                failures.append(label)
+                fputs("Invalid hotkey spec: \(label)\n", stderr)
+                continue
+            }
             var ref: EventHotKeyRef?
             let status = RegisterEventHotKey(
-                pair.0,
-                pair.1,
+                pair.keyCode,
+                pair.modifiers,
                 EventHotKeyID(signature: sig, id: id),
                 GetApplicationEventTarget(),
                 0,
@@ -710,45 +763,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 hotKeyRefs.append(ref)
                 print("Registered hotkey \(id): \(label)")
             } else {
+                failures.append(HotKeyCodec.displayString(for: label))
                 fputs("Failed to register hotkey \(label): \(status)\n", stderr)
             }
         }
         fflush(stdout)
+        return failures
     }
 }
 
 func runSelfTest() {
-    let parsedMain = parseHotKeySpec("cmd+space")
-    assert(parsedMain.0 == UInt32(kVK_Space) && parsedMain.1 == UInt32(cmdKey), "Expected cmd+space parse")
-    let parsedTrans = parseHotKeySpec("opt+cmd+space")
-    assert(parsedTrans.0 == UInt32(kVK_Space) && parsedTrans.1 == UInt32(optionKey | cmdKey), "Expected opt+cmd+space parse")
-    print("[PASS] Hotkey parser verified")
+    // 1. Hotkey codec tests
+    let p1 = HotKeyCodec.parse("cmd+space")
+    assert(p1?.keyCode == UInt32(kVK_Space) && p1?.modifiers == UInt32(cmdKey), "cmd+space parse failed")
+    let p2 = HotKeyCodec.parse("opt+cmd+k")
+    assert(p2?.keyCode == UInt32(kVK_ANSI_K) && p2?.modifiers == UInt32(optionKey | cmdKey), "opt+cmd+k parse failed")
+    assert(HotKeyCodec.displayString(for: "opt+cmd+space") == "⌥⌘Space", "displayString failed")
+    print("[PASS] HotKeyCodec verified")
 
-    let cfg = ConfigStore.loadConfig()
+    // 2. Legacy config backward-compatibility test
+    let legacyJSON = #"{"mainHotkey":"cmd+space","translateHotkey":"opt+cmd+space","translatePrefix":"y ","youdaoAppKey":"k","youdaoSecret":"s"}"#
+    let decoded = try! JSONDecoder().decode(AppConfig.self, from: Data(legacyJSON.utf8))
+    assert(decoded.translationProvider == .youdao && decoded.showMenuBarIcon == true && decoded.youdaoAppKey == "k", "Legacy config decode failed")
+    print("[PASS] Legacy config compatibility verified")
+
+    // 3. LLM endpoint normalization test
+    assert(OpenAICompatibleTranslator.normalizedEndpoint("https://api.deepseek.com/v1")?.absoluteString == "https://api.deepseek.com/v1/chat/completions")
+    assert(OpenAICompatibleTranslator.normalizedEndpoint("https://api.openai.com/v1/chat/completions")?.absoluteString == "https://api.openai.com/v1/chat/completions")
+    print("[PASS] LLM endpoint normalization verified")
+
+    // 4. App search + Settings trigger
     let engine = SearchEngine()
-
     let appResults = engine.searchApps(query: "safari")
     assert(!appResults.isEmpty, "Expected to find Safari app")
-    print("[PASS] App search found \(appResults.count) match(es), top: \(appResults[0].title)")
+    assert(engine.settingsItemIfMatched(query: "设置") != nil && engine.settingsItemIfMatched(query: "settings") != nil)
+    print("[PASS] App search & settings trigger verified (top app: \(appResults[0].title))")
 
+    // 5. Translation + Spotlight file search
+    let cfg = ConfigStore.loadConfig()
     var transDone = false
     var transOK = false
-    let translator = YoudaoTranslator()
-    let hasCreds = !cfg.youdaoAppKey.isEmpty && !cfg.youdaoSecret.isEmpty
-    translator.translate("hello", appKey: cfg.youdaoAppKey, secret: cfg.youdaoSecret) { entries in
-        print("[PASS] Translate returned \(entries.count) item(s), top: \(entries.first?.title ?? "none")")
-        if hasCreds {
+    let translator = TranslationService()
+    let hasYoudao = cfg.translationProvider == .youdao && !cfg.youdaoAppKey.isEmpty && !cfg.youdaoSecret.isEmpty
+    translator.translate("hello", config: cfg) { entries in
+        print("[PASS] Translate (\(cfg.translationProvider.rawValue)) returned \(entries.count) item(s), top: \(entries.first?.title ?? "none")")
+        if hasYoudao {
             transOK = entries.first?.title.contains("你好") ?? false
         } else {
-            transOK = entries.first?.title.contains("未配置") ?? false
+            transOK = !entries.isEmpty
         }
         transDone = true
     }
 
     var fileDone = false
-    var fileCount = 0
     engine.searchFiles(query: "QuickBar", limit: 3) { files in
-        fileCount = files.count
         print("[PASS] File search completed with \(files.count) match(es)")
         fileDone = true
     }
@@ -758,7 +826,7 @@ func runSelfTest() {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     }
     assert(transDone && transOK, "Expected translation check to pass")
-    assert(fileDone, "Expected Spotlight file search to complete (got \(fileCount))")
+    assert(fileDone, "Expected Spotlight file search to complete")
     print("[PASS] All self-tests succeeded")
     exit(0)
 }

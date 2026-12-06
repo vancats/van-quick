@@ -8,6 +8,32 @@ struct TranslationEntry {
     let speakText: String
 }
 
+final class TranslationService {
+    private let youdao = YoudaoTranslator()
+    private let llm = OpenAICompatibleTranslator()
+
+    func cancel() {
+        youdao.cancel()
+        llm.cancel()
+    }
+
+    func translate(_ rawQuery: String, config: AppConfig, completion: @escaping ([TranslationEntry]) -> Void) {
+        cancel()
+        switch config.translationProvider {
+        case .youdao:
+            youdao.translate(rawQuery, appKey: config.youdaoAppKey, secret: config.youdaoSecret, completion: completion)
+        case .openai:
+            llm.translate(
+                rawQuery,
+                endpoint: config.llmEndpoint,
+                apiKey: config.llmApiKey,
+                model: config.llmModel,
+                completion: completion
+            )
+        }
+    }
+}
+
 final class YoudaoTranslator {
     private var currentTask: URLSessionDataTask?
 
@@ -26,7 +52,7 @@ final class YoudaoTranslator {
         guard !appKey.isEmpty, !secret.isEmpty else {
             completion([TranslationEntry(
                 title: "未配置有道 API Key / Secret",
-                subtitle: "点击菜单栏 QuickBar → 编辑配置文件，填入后点击「重载配置」",
+                subtitle: "按 ⌘, 或从顶部菜单栏打开「设置」，填入有道凭证或切换大模型 API",
                 copyText: "",
                 speakText: ""
             )])
@@ -144,5 +170,152 @@ final class YoudaoTranslator {
         case "411": return "访问频率受限"
         default: return "请检查有道智云控制台错误码 \(code)"
         }
+    }
+}
+
+final class OpenAICompatibleTranslator {
+    private var currentTask: URLSessionDataTask?
+
+    func cancel() {
+        currentTask?.cancel()
+        currentTask = nil
+    }
+
+    static func normalizedEndpoint(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let clean = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+        let finalStr: String
+        if clean.hasSuffix("/chat/completions") {
+            finalStr = clean
+        } else if clean.hasSuffix("/v1") {
+            finalStr = clean + "/chat/completions"
+        } else if URL(string: clean)?.path.isEmpty ?? true {
+            finalStr = clean + "/v1/chat/completions"
+        } else {
+            finalStr = clean
+        }
+        return URL(string: finalStr)
+    }
+
+    func translate(
+        _ rawQuery: String,
+        endpoint: String,
+        apiKey: String,
+        model: String,
+        completion: @escaping ([TranslationEntry]) -> Void
+    ) {
+        cancel()
+        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            completion([])
+            return
+        }
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = Self.normalizedEndpoint(endpoint), !trimmedModel.isEmpty else {
+            completion([TranslationEntry(
+                title: "未配置大模型 API 地址或模型名",
+                subtitle: "按 ⌘, 或从顶部菜单栏打开「设置」填写 Endpoint、API Key 与 Model",
+                copyText: "",
+                speakText: ""
+            )])
+            return
+        }
+
+        let isChinese = query.range(of: "\\p{Han}", options: .regularExpression) != nil
+        let targetLang = isChinese ? "natural English" : "natural Simplified Chinese"
+        let systemPrompt = "You are a concise translator. Translate the user input into \(targetLang). Reply with only the translation, no quotes or extra explanation."
+
+        let payload: [String: Any] = [
+            "model": trimmedModel,
+            "temperature": 0.2,
+            "messages": [
+                ["role": "system", "content": systemPrompt],
+                ["role": "user", "content": query],
+            ],
+        ]
+
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedKey.isEmpty {
+            request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
+        }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+
+        let task = URLSession.shared.dataTask(with: request) { data, response, error in
+            if let nsErr = error as NSError?, nsErr.code == NSURLErrorCancelled {
+                return
+            }
+            guard let data else {
+                let msg = error?.localizedDescription ?? "网络请求失败"
+                DispatchQueue.main.async {
+                    completion([TranslationEntry(title: "大模型翻译请求失败", subtitle: msg, copyText: "", speakText: "")])
+                }
+                return
+            }
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let entries = Self.parseResponse(data: data, statusCode: statusCode, original: query, isChinese: isChinese, model: trimmedModel)
+            DispatchQueue.main.async {
+                completion(entries)
+            }
+        }
+        currentTask = task
+        task.resume()
+    }
+
+    private static func parseResponse(
+        data: Data,
+        statusCode: Int,
+        original: String,
+        isChinese: Bool,
+        model: String
+    ) -> [TranslationEntry] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return [TranslationEntry(
+                title: "大模型返回解析失败 (HTTP \(statusCode))",
+                subtitle: String(data: data, encoding: .utf8)?.prefix(120).description ?? "非 JSON 响应",
+                copyText: "",
+                speakText: ""
+            )]
+        }
+
+        if let errObj = json["error"] as? [String: Any],
+           let msg = errObj["message"] as? String {
+            return [TranslationEntry(title: "大模型接口报错 (HTTP \(statusCode))", subtitle: msg, copyText: "", speakText: "")]
+        }
+
+        if let choices = json["choices"] as? [[String: Any]],
+           let first = choices.first,
+           let message = first["message"] as? [String: Any],
+           let content = message["content"] as? String {
+            let lines = content
+                .split(whereSeparator: \.isNewline)
+                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            let fullText = lines.joined(separator: "\n")
+            guard !fullText.isEmpty else {
+                return [TranslationEntry(title: "模型返回空结果", subtitle: model, copyText: "", speakText: "")]
+            }
+            let speak = isChinese ? fullText : original
+            var items = [TranslationEntry(
+                title: lines.first ?? fullText,
+                subtitle: "\(model) · Enter 复制 · ⌘+Enter 朗读",
+                copyText: fullText,
+                speakText: speak
+            )]
+            for extra in lines.dropFirst().prefix(4) {
+                items.append(TranslationEntry(
+                    title: extra,
+                    subtitle: original,
+                    copyText: extra,
+                    speakText: isChinese ? extra : original
+                ))
+            }
+            return items
+        }
+
+        return [TranslationEntry(title: "未解析到译文 (HTTP \(statusCode))", subtitle: "请确认接口兼容 OpenAI Chat Completions 格式", copyText: "", speakText: "")]
     }
 }

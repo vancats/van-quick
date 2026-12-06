@@ -9,13 +9,14 @@
   - 其次通过 macOS 原生 Spotlight 索引检索用户目录文件
   - 列表末尾自动兜底用 Google Chrome 进行 Google 搜索
   - `Enter` 打开 / `⌘ + Enter` 在 Finder 中定位 / `⌘1`–`⌘8` 快速触发 / `Esc` 收起
-- **实时有道翻译**（`⌥ + ⌘ + Space` 呼出并预填 `y `，或直接输入 `y 文本`）
-  - 中英自动互译，展示基本释义、音标与网络释义
-  - `Enter` 复制译文到剪贴板，`⌘ + Enter` 本地朗读发音
+- **多源实时翻译**（`⌥ + ⌘ + Space` 呼出并预填 `y `，或直接输入 `y 文本`）
+  - 可在设置中自由切换翻译来源：**有道智云 (Youdao)** 或任意 **OpenAI 兼容大模型 API**（OpenAI / DeepSeek / 通义千问 / Ollama 等）
+  - 中英自动互译，`Enter` 复制译文到剪贴板，`⌘ + Enter` 本地朗读发音
 - **完整原生 macOS App**
-  - 自动生成高清 `AppIcon.icns` 应用图标、`Info.plist`、`PkgInfo` 与本地签名
-  - 单实例保护（已运行时再次打开 `/Applications/QuickBar.app` 会直接呼出搜索框）
-  - 菜单栏支持：编辑配置文件、**重载配置**（免重启生效）、重新扫描应用、**开机自动启动**开关
+  - 不出现在底部 Dock 栏（纯后台常驻），顶部菜单栏提供「设置…」入口
+  - 内置图形化设置窗口：可视化录制快捷键、切换翻译来源、开机自动启动开关、**隐藏顶部菜单栏图标**
+  - 隐藏菜单栏图标后，仍可在搜索框按 **`⌘ + ,`** 或输入 **`设置` / `settings`** 随时打开设置窗口
+  - 自动生成高清 `AppIcon.icns` 应用图标、`Info.plist`、`PkgInfo` 与本地签名，支持单实例保护
 
 ## 快速开始（跨机复用）
 
@@ -40,18 +41,12 @@ cd van-quick
 
 > 首次拷贝到其他 Mac 打开若遇系统未公证提示，右键选「打开」或执行 `xattr -cr /Applications/QuickBar.app`。
 
-## 配置有道翻译与快捷键
+## 设置与配置
 
-配置文件保存在 `~/Library/Application Support/QuickBar/config.json`（首次运行自动创建，也可从菜单栏「编辑配置文件」打开），格式参考 [config.example.json](config.example.json)：
+点击顶部菜单栏放大镜图标 → **设置…**（或在搜索框中按 `⌘ + ,` / 输入 `设置`）即可打开原生设置窗口，支持：
 
-```json
-{
-  "mainHotkey": "cmd+space",
-  "translateHotkey": "opt+cmd+space",
-  "translatePrefix": "y ",
-  "youdaoAppKey": "YOUR_YOUDAO_APP_KEY",
-  "youdaoSecret": "YOUR_YOUDAO_APP_SECRET"
-}
-```
+- **快捷键录制**：自定义「呼出搜索框」「直接呼出翻译」快捷键及触发前缀
+- **翻译来源切换**：在「有道智云」与「大模型 API (OpenAI 兼容)」间切换并填写凭证
+- **显示与启动**：开关「在顶部菜单栏显示图标」和「开机自动启动」
 
-修改保存后，在顶部菜单栏点击 **重载配置** 即可生效。
+配置文件持久化在 `~/Library/Application Support/QuickBar/config.json`（权限 `600`），格式参考 [config.example.json](config.example.json)。

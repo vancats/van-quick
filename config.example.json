@@ -1,7 +1,12 @@
 {
+  "llmApiKey": "",
+  "llmEndpoint": "https://api.openai.com/v1/chat/completions",
+  "llmModel": "gpt-4o-mini",
   "mainHotkey": "cmd+space",
+  "showMenuBarIcon": true,
   "translateHotkey": "opt+cmd+space",
   "translatePrefix": "y ",
+  "translationProvider": "youdao",
   "youdaoAppKey": "YOUR_YOUDAO_APP_KEY",
   "youdaoSecret": "YOUR_YOUDAO_APP_SECRET"
 }

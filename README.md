@@ -1,52 +1,127 @@
 # van-quick (QuickBar)
 
-极简、零第三方依赖的 macOS 原生 Swift 启动器（替代 Alfred 常用刚需），支持在任意装有 Xcode Command Line Tools 的 Mac 上一键编译生成 `/Applications/QuickBar.app`。
+轻量、零第三方依赖的 **macOS 原生 Swift 启动器**，专为替代 Alfred 常用高频场景而设计：应用启动、Spotlight 文件检索、Google 搜索与多源实时翻译。
 
-## 功能特性
+全部代码仅 5 个 Swift 文件，直接调用系统 AppKit / Carbon / CryptoKit / Spotlight 原生接口，**无需辅助功能权限**，在任意装有 Xcode Command Line Tools 的 Mac 上运行 `./build.sh` 即可原生编译生成完整的 `/Applications/QuickBar.app`。
 
-- **应用 → 文件 → Chrome Google 搜索**（默认 `⌘ + Space` 呼出）
-  - 优先匹配桌面应用（支持首字母与模糊匹配，按使用频次自动加权排序）
-  - 其次通过 macOS 原生 Spotlight 索引检索用户目录文件
-  - 列表末尾自动兜底用 Google Chrome 进行 Google 搜索
-  - `Enter` 打开 / `⌘ + Enter` 在 Finder 中定位 / `⌘1`–`⌘8` 快速触发 / `Esc` 收起
-- **多源实时翻译**（`⌥ + ⌘ + Space` 呼出并预填 `y `，或直接输入 `y 文本`）
-  - 可在设置中自由切换翻译来源：**有道智云 (Youdao)** 或任意 **OpenAI 兼容大模型 API**（OpenAI / DeepSeek / 通义千问 / Ollama 等）
-  - 中英自动互译，`Enter` 复制译文到剪贴板，`⌘ + Enter` 本地朗读发音
-- **完整原生 macOS App**
-  - 不出现在底部 Dock 栏（纯后台常驻），顶部菜单栏提供「设置…」入口
-  - 内置图形化设置窗口：可视化录制快捷键、切换翻译来源、开机自动启动开关、**隐藏顶部菜单栏图标**
-  - 隐藏菜单栏图标后，仍可在搜索框按 **`⌘ + ,`** 或输入 **`设置` / `settings`** 随时打开设置窗口
-  - 自动生成高清 `AppIcon.icns` 应用图标、`Info.plist`、`PkgInfo` 与本地签名，支持单实例保护
+---
 
-## 快速开始（跨机复用）
+## 核心特性
 
-前置条件：macOS 13+，已安装 Xcode Command Line Tools（`xcode-select --install`）。
+### 1. 统一搜索排序：应用 → 文件 → Chrome Google 搜索
+- **桌面应用优先**：自动扫描 `/Applications`、`/System/Applications`、`~/Applications`（含一级子目录），支持全名、前缀、首字母缩写及子序列模糊匹配，并根据你的日常使用频次自动加权排前。
+- **原生 Spotlight 文件检索**：输入 2 个字符后异步调用 macOS `NSMetadataQuery` 检索用户目录文件（自动排除 `~/Library` 与隐藏目录），按最近修改时间排序。
+- **Google 搜索兜底**：无需记额外前缀，列表末尾始终提供「用 Chrome 搜索…」兜底项（未安装 Chrome 时自动回退默认浏览器）。
 
+### 2. 多源实时翻译（有道智云 / OpenAI 兼容大模型 API）
+- 支持通过独立快捷键（默认 `⌥ + ⌘ + Space`）直接呼出并预填 `y `，或在普通搜索框输入 `y <文本>` 触发。
+- 内置自动中英互译判断，支持在设置窗口自由切换翻译来源：
+  - **有道智云 (Youdao)**：返回翻译结果、美/英音标、基本释义及网络释义。
+  - **大模型 API (OpenAI 兼容)**：兼容 OpenAI、DeepSeek、通义千问、Gemini OpenAI 兼容端点、FoxCode 及本地 Ollama 等所有 Chat Completions 接口，自动补全 `/chat/completions` 路径并剥离 `<think>` 推理标签。
+- 按 `Enter` 直接复制译文到剪贴板，按 `⌘ + Enter` 调用系统语音朗读发音。
+
+### 3. 原生隐身体验与图形化设置
+- **不占 Dock 栏**：纯后台常驻（`LSUIElement = true`），呼出设置窗口也不会出现在底部程序坞。
+- **顶部菜单栏可控**：默认在顶部菜单栏显示放大镜图标并提供「设置…」入口；支持在设置中一键**隐藏顶部菜单栏图标**。
+- **隐藏后的保底入口**：即使关闭了顶部菜单栏图标，仍可随时在搜索框按 **`⌘ + ,`** 或输入 **`设置` / `settings`** 打开设置窗口。
+- **可视化快捷键录制**：点击即录组合键，录制期间自动挂起旧热键防误触，保存时若遇冲突会自动提示并回滚，防止失去可用快捷键。
+- **真正独立的 `.app` 包**：构建脚本自动绘制高清 `AppIcon.icns`、生成 `Info.plist` / `PkgInfo` 并完成本地签名，具备单实例保护（已运行时再次打开 App 直接呼出搜索框）。
+
+---
+
+## 快捷键与交互速查
+
+| 快捷键 / 操作 | 功能说明 |
+| :--- | :--- |
+| `⌘ + Space`（可自定义） | 呼出 / 收起 QuickBar 搜索框 |
+| `⌥ + ⌘ + Space`（可自定义） | 呼出搜索框并预填 `y ` 进入实时翻译 |
+| `↑` / `↓` 或 `⌃N` / `⌃P` | 上下选择列表项 |
+| `Enter` / 鼠标点击 | 打开应用 / 打开文件 / Chrome 搜索 / 复制译文 |
+| `⌘ + Enter` | 在 Finder 中定位应用或文件；翻译模式下朗读发音 |
+| `⌘ + 1` ~ `⌘ + 8` | 直接执行第 1–8 条结果 |
+| `⌘ + ,`（搜索框打开时） | 打开 QuickBar 设置窗口 |
+| `Esc` | 收起搜索框 / 取消快捷键录制 |
+| `⌘ + W`（设置窗口内） | 关闭设置窗口 |
+
+---
+
+## 快速开始（构建与跨机复用）
+
+### 环境要求
+- macOS 13.0+（Apple Silicon / Intel 均可原生编译）
+- 已安装 Xcode Command Line Tools：
+  ```bash
+  xcode-select --install
+  ```
+
+### 一键编译安装
 ```bash
 git clone https://github.com/vancats/van-quick.git
 cd van-quick
 
-# 编译生成 /Applications/QuickBar.app，运行自检并启动/重启
+# 编译生成 /Applications/QuickBar.app、运行内置自检并自动启动/重启
 ./build.sh --self-test --restart
 ```
 
-常用构建参数：
-
+### 构建选项
 ```bash
-./build.sh                      # 原生编译生成 /Applications/QuickBar.app
-./build.sh --dmg                # 额外打包 dist/QuickBar.dmg（拖入 Applications 即可安装）
-./build.sh --universal          # 编译 arm64 + x86_64 通用二进制（需本机 SDK 支持双架构）
+./build.sh                          # 仅原生编译输出到 /Applications/QuickBar.app
+./build.sh --self-test --restart    # 编译 + 跑核心自检 + 启动或平滑重启
+./build.sh --dmg                    # 额外生成 dist/QuickBar.dmg（拖入 Applications 即可分发安装）
+./build.sh --universal              # 构建 arm64 + x86_64 通用二进制（需本机 SDK 支持双架构）
 ./build.sh --output ./QuickBar.app  # 输出到自定义路径
 ```
 
-> 首次拷贝到其他 Mac 打开若遇系统未公证提示，右键选「打开」或执行 `xattr -cr /Applications/QuickBar.app`。
+> **跨机拷贝提示**：由于使用本地 ad-hoc 签名（无 Apple Developer ID 公证），如果将 `QuickBar.dmg` 直接拷贝到另一台 Mac 首次打开遇到系统拦截，右键选择「打开」或执行以下命令即可：
+> ```bash
+> xattr -cr /Applications/QuickBar.app
+> ```
 
-## 设置与配置
+---
 
-点击顶部菜单栏放大镜图标 → **设置…**（或在搜索框中按 `⌘ + ,` / 输入 `设置`）即可打开原生设置窗口，支持：
+## 设置与配置说明
 
-- **快捷键录制**：自定义「呼出搜索框」「直接呼出翻译」快捷键及触发前缀
-- **翻译来源切换**：在「有道智云」与「大模型 API (OpenAI 兼容)」间切换并填写凭证
-- **显示与启动**：开关「在顶部菜单栏显示图标」和「开机自动启动」
+通过顶部菜单栏放大镜图标 → **设置…**（或搜索框按 `⌘ + ,` / 输入 `设置`）打开图形化设置窗口：
 
-配置文件持久化在 `~/Library/Application Support/QuickBar/config.json`（权限 `600`），格式参考 [config.example.json](config.example.json)。
+1. **快捷键**：点击按钮直接录制「呼出搜索框」「直接呼出翻译」快捷键，可自定义翻译触发前缀（默认 `y `）。
+2. **翻译来源**：
+   - 选择 **有道智云 (Youdao)**：填入 `AppKey` 与 `Secret`。
+   - 选择 **大模型 API (OpenAI 兼容)**：填入 `API 地址`（如 `https://api.openai.com/v1` 或中转地址）、`API Key`（本地 Ollama 可留空）和 `模型名称`。
+3. **显示与启动**：
+   - **在顶部菜单栏显示图标**：取消勾选即可彻底隐身运行。
+   - **开机自动启动 QuickBar**：自动管理用户级 LaunchAgent（`~/Library/LaunchAgents/me.vancats.quickbar.plist`），支持仅崩溃重启、主动退出不拉起。
+
+配置文件与使用频次数据默认保存在本机（权限 `0600`，不会被提交至仓库）：
+- 配置文件：`~/Library/Application Support/QuickBar/config.json`（格式参考 [config.example.json](config.example.json)）
+- 频次记录：`~/Library/Application Support/QuickBar/usage.json`
+- 运行日志：`~/Library/Logs/quickbar.log` 与 `~/Library/Logs/quickbar.err.log`
+
+---
+
+## 项目结构
+
+```text
+van-quick/
+├── Sources/
+│   ├── Config.swift            # 配置模型、向后兼容解码、热键编解码与持久化
+│   ├── YoudaoTranslator.swift  # 有道智云 + OpenAI 兼容大模型多源翻译服务
+│   ├── SearchEngine.swift      # 应用模糊检索、频次排序、Spotlight 文件查询与 Chrome 搜索
+│   ├── SettingsWindow.swift    # 原生设置窗口与可视化快捷键录制控件
+│   └── MainApp.swift           # 浮窗 UI、Carbon 全局热键、单实例保护、菜单栏与自检入口
+├── scripts/
+│   └── generate_icon.swift     # 原生 CoreGraphics 生成高清 AppIcon.icns（零外部图片依赖）
+├── build.sh                    # 一键编译、生成图标、签名、自检与 DMG 打包脚本
+├── config.example.json         # 脱敏配置模板
+└── README.md
+```
+
+---
+
+## 常见问题
+
+- **快捷键 `⌘ + Space` 注册失败或与 Spotlight 冲突？**
+  前往 macOS「系统设置 → 键盘 → 键盘快捷键 → 聚焦（Spotlight）」，取消勾选「显示聚焦搜索」或改用其他快捷键，再在 QuickBar 设置中重新保存即可。
+- **隐藏顶部菜单栏图标后如何退出或修改设置？**
+  呼出 QuickBar 搜索框后按 `⌘ + ,` 或输入 `设置` 打开设置窗口，重新勾选「在顶部菜单栏显示图标」即可恢复菜单栏菜单。
+- **某些新建或隐藏目录的文件搜不到？**
+  文件搜索依赖 macOS Spotlight 索引，且默认跳过 `~/Library` 与 `.` 开头的隐藏目录；如新文件刚创建，待 Spotlight 索引更新后即可搜到。

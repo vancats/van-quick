@@ -507,7 +507,7 @@ enum LaunchAtLoginStore {
                 "Label": label,
                 "ProgramArguments": [execPath],
                 "RunAtLoad": true,
-                "KeepAlive": true,
+                "KeepAlive": ["SuccessfulExit": false],
                 "StandardOutPath": "\(home)/Library/Logs/quickbar.log",
                 "StandardErrorPath": "\(home)/Library/Logs/quickbar.err.log",
             ]
@@ -565,6 +565,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupMainMenuForEditing() {
         let mainMenu = NSMenu()
+
+        let fileMenuItem = NSMenuItem()
+        mainMenu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: "File")
+        fileMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileMenuItem.submenu = fileMenu
+
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
         let editMenu = NSMenu(title: "Edit")
@@ -787,10 +794,14 @@ func runSelfTest() {
     assert(decoded.translationProvider == .youdao && decoded.showMenuBarIcon == true && decoded.youdaoAppKey == "k", "Legacy config decode failed")
     print("[PASS] Legacy config compatibility verified")
 
-    // 3. LLM endpoint normalization test
+    // 3. LLM endpoint normalization & think-block strip & Google URL encoding tests
     assert(OpenAICompatibleTranslator.normalizedEndpoint("https://api.deepseek.com/v1")?.absoluteString == "https://api.deepseek.com/v1/chat/completions")
+    assert(OpenAICompatibleTranslator.normalizedEndpoint("https://generativelanguage.googleapis.com/v1beta/openai")?.absoluteString == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
     assert(OpenAICompatibleTranslator.normalizedEndpoint("https://api.openai.com/v1/chat/completions")?.absoluteString == "https://api.openai.com/v1/chat/completions")
-    print("[PASS] LLM endpoint normalization verified")
+    assert(OpenAICompatibleTranslator.stripThinkBlocks("<think>reasoning</think>\n你好") == "你好")
+    let gURL = SearchEngine.googleSearchURL(for: "C++ & Swift")?.absoluteString ?? ""
+    assert(gURL.contains("C%2B%2B") && gURL.contains("%26"), "Google URL query encoding failed: \(gURL)")
+    print("[PASS] LLM helpers & Google URL encoding verified")
 
     // 4. App search + Settings trigger
     let engine = SearchEngine()

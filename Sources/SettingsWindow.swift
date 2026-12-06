@@ -11,6 +11,7 @@ final class HotkeyRecorderButton: NSButton {
 
     private var isRecording = false
     private var keyMonitor: Any?
+    private var mouseMonitor: Any?
 
     init(spec: String) {
         self.hotkeySpec = spec
@@ -86,12 +87,24 @@ final class HotkeyRecorderButton: NSButton {
             self.onHotkeyCaptured?(spec)
             return nil
         }
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            guard let self, self.isRecording else { return event }
+            let localPt = self.convert(event.locationInWindow, from: nil)
+            if !self.bounds.contains(localPt) {
+                self.stopRecording(notify: true)
+            }
+            return event
+        }
     }
 
     private func stopRecording(notify: Bool) {
         if let monitor = keyMonitor {
             NSEvent.removeMonitor(monitor)
             keyMonitor = nil
+        }
+        if let monitor = mouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            mouseMonitor = nil
         }
         let wasRecording = isRecording
         isRecording = false

@@ -234,9 +234,14 @@ final class SearchEngine: NSObject {
         ConfigStore.bumpUsage(for: url.path)
     }
 
+    static func googleSearchURL(for query: String) -> URL? {
+        var comps = URLComponents(string: "https://www.google.com/search")
+        comps?.queryItems = [URLQueryItem(name: "q", value: query)]
+        return comps?.url
+    }
+
     func openGoogleInChrome(_ query: String) {
-        let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
-        guard let url = URL(string: "https://www.google.com/search?q=\(encoded)") else { return }
+        guard let url = Self.googleSearchURL(for: query) else { return }
         if FileManager.default.fileExists(atPath: Self.chromeURL.path) {
             NSWorkspace.shared.open([url], withApplicationAt: Self.chromeURL, configuration: NSWorkspace.OpenConfiguration())
         } else {

@@ -186,16 +186,23 @@ final class OpenAICompatibleTranslator {
         guard !trimmed.isEmpty else { return nil }
         let clean = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
         let finalStr: String
-        if clean.hasSuffix("/chat/completions") {
+        if clean.hasSuffix("/chat/completions") || clean.hasSuffix("/completions") || clean.hasSuffix("/responses") {
             finalStr = clean
-        } else if clean.hasSuffix("/v1") {
-            finalStr = clean + "/chat/completions"
         } else if URL(string: clean)?.path.isEmpty ?? true {
             finalStr = clean + "/v1/chat/completions"
         } else {
-            finalStr = clean
+            finalStr = clean + "/chat/completions"
         }
         return URL(string: finalStr)
+    }
+
+    static func stripThinkBlocks(_ text: String) -> String {
+        let stripped = text.replacingOccurrences(
+            of: #"<think>[\s\S]*?</think>"#,
+            with: "",
+            options: .regularExpression
+        )
+        return stripped.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func translate(
@@ -223,15 +230,19 @@ final class OpenAICompatibleTranslator {
         }
 
         let isChinese = query.range(of: "\\p{Han}", options: .regularExpression) != nil
-        let targetLang = isChinese ? "natural English" : "natural Simplified Chinese"
-        let systemPrompt = "You are a concise translator. Translate the user input into \(targetLang). Reply with only the translation, no quotes or extra explanation."
+        let targetLang = isChinese ? "natural, concise English" : "natural, concise Simplified Chinese"
+        let systemPrompt = "You are a strict translator. Reply with ONLY the translation into \(targetLang)."
+        // Include instruction in user role as well because some third-party gateways drop or override system prompts
+        let userPrompt = isChinese
+            ? "Translate the following text into natural, concise English. Output ONLY the translation without answering it or adding quotes/explanations:\n\n\(query)"
+            : "请将下面内容翻译为自然简洁的简体中文。只输出译文，不要回答内容、不要加引号或多余解释：\n\n\(query)"
 
         let payload: [String: Any] = [
             "model": trimmedModel,
-            "temperature": 0.2,
+            "temperature": 0.1,
             "messages": [
                 ["role": "system", "content": systemPrompt],
-                ["role": "user", "content": query],
+                ["role": "user", "content": userPrompt],
             ],
         ]
 
@@ -289,7 +300,8 @@ final class OpenAICompatibleTranslator {
         if let choices = json["choices"] as? [[String: Any]],
            let first = choices.first,
            let message = first["message"] as? [String: Any],
-           let content = message["content"] as? String {
+           let rawContent = message["content"] as? String {
+            let content = stripThinkBlocks(rawContent)
             let lines = content
                 .split(whereSeparator: \.isNewline)
                 .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }

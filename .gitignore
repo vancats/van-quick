@@ -1,0 +1,8 @@
+.DS_Store
+.build/
+dist/
+*.dmg
+*.icns
+*.iconset/
+config.json
+usage.json

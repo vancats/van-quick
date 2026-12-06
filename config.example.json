@@ -1,0 +1,7 @@
+{
+  "mainHotkey": "cmd+space",
+  "translateHotkey": "opt+cmd+space",
+  "translatePrefix": "y ",
+  "youdaoAppKey": "YOUR_YOUDAO_APP_KEY",
+  "youdaoSecret": "YOUR_YOUDAO_APP_SECRET"
+}

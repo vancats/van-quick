@@ -1,0 +1,236 @@
+import AppKit
+import Foundation
+
+enum SearchItemKind {
+    case app(URL)
+    case file(URL)
+    case googleSearch(String)
+    case translation(copyText: String, speakText: String)
+    case status
+}
+
+struct SearchItem {
+    let title: String
+    let subtitle: String
+    let icon: NSImage
+    let kind: SearchItemKind
+}
+
+struct AppEntry {
+    let name: String
+    let lowerName: String
+    let initials: String
+    let url: URL
+}
+
+final class SearchEngine: NSObject {
+    private var apps: [AppEntry] = []
+    private var usage: [String: Int] = ConfigStore.loadUsage()
+    private var fileQuery: NSMetadataQuery?
+    private var fileObserverTokens: [NSObjectProtocol] = []
+
+    static let chromeURL = URL(fileURLWithPath: "/Applications/Google Chrome.app")
+
+    lazy var chromeIcon: NSImage = {
+        if FileManager.default.fileExists(atPath: Self.chromeURL.path) {
+            return NSWorkspace.shared.icon(forFile: Self.chromeURL.path)
+        }
+        return NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil) ?? NSImage()
+    }()
+
+    lazy var translateIcon: NSImage = {
+        NSImage(systemSymbolName: "character.book.closed", accessibilityDescription: nil) ?? NSImage()
+    }()
+
+    override init() {
+        super.init()
+        reloadApps()
+    }
+
+    func reloadApps() {
+        let fm = FileManager.default
+        let dirs = [
+            "/Applications",
+            "/System/Applications",
+            "/System/Applications/Utilities",
+            (NSHomeDirectory() as NSString).appendingPathComponent("Applications"),
+        ]
+        var seen = Set<String>()
+        var found: [AppEntry] = []
+
+        for dir in dirs {
+            guard let items = try? fm.contentsOfDirectory(atPath: dir) else { continue }
+            for name in items {
+                let fullPath = (dir as NSString).appendingPathComponent(name)
+                if name.hasSuffix(".app") {
+                    let url = URL(fileURLWithPath: fullPath)
+                    let display = (name as NSString).deletingPathExtension
+                    if seen.insert(url.path).inserted {
+                        found.append(makeAppEntry(display: display, url: url))
+                    }
+                } else {
+                    // Check one level deep (e.g. /Applications/Utilities or app suites)
+                    var isDir: ObjCBool = false
+                    if fm.fileExists(atPath: fullPath, isDirectory: &isDir), isDir.boolValue,
+                       let subItems = try? fm.contentsOfDirectory(atPath: fullPath) {
+                        for sub in subItems where sub.hasSuffix(".app") {
+                            let subPath = (fullPath as NSString).appendingPathComponent(sub)
+                            let url = URL(fileURLWithPath: subPath)
+                            let display = (sub as NSString).deletingPathExtension
+                            if seen.insert(url.path).inserted {
+                                found.append(makeAppEntry(display: display, url: url))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.apps = found
+    }
+
+    private func makeAppEntry(display: String, url: URL) -> AppEntry {
+        let lower = display.lowercased()
+        let parts = lower.split { !$0.isLetter && !$0.isNumber }
+        let initials = parts.compactMap { $0.first }.map(String.init).joined()
+        return AppEntry(name: display, lowerName: lower, initials: initials, url: url)
+    }
+
+    func searchApps(query: String, limit: Int = 5) -> [SearchItem] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return [] }
+
+        var scored: [(Int, AppEntry)] = []
+        for app in apps {
+            let matchScore: Int
+            if app.lowerName == q {
+                matchScore = 1000
+            } else if app.lowerName.hasPrefix(q) {
+                matchScore = 800 - app.lowerName.count
+            } else if app.initials.hasPrefix(q) {
+                matchScore = 700 - app.lowerName.count
+            } else if app.lowerName.contains(q) {
+                matchScore = 500 - app.lowerName.count
+            } else if isSubsequence(q, of: app.lowerName) {
+                matchScore = 300 - app.lowerName.count
+            } else {
+                continue
+            }
+            let freqBonus = min((usage[app.url.path] ?? 0) * 25, 250)
+            scored.append((matchScore + freqBonus, app))
+        }
+
+        scored.sort {
+            if $0.0 != $1.0 { return $0.0 > $1.0 }
+            return $0.1.lowerName < $1.1.lowerName
+        }
+
+        return scored.prefix(limit).map { _, app in
+            SearchItem(
+                title: app.name,
+                subtitle: app.url.path,
+                icon: NSWorkspace.shared.icon(forFile: app.url.path),
+                kind: .app(app.url)
+            )
+        }
+    }
+
+    func googleSearchItem(for query: String) -> SearchItem {
+        SearchItem(
+            title: "用 Chrome 搜索 “\(query)”",
+            subtitle: "Google 搜索",
+            icon: chromeIcon,
+            kind: .googleSearch(query)
+        )
+    }
+
+    func stopFileSearch() {
+        for token in fileObserverTokens {
+            NotificationCenter.default.removeObserver(token)
+        }
+        fileObserverTokens.removeAll()
+        if let q = fileQuery {
+            q.stop()
+            fileQuery = nil
+        }
+    }
+
+    func searchFiles(query: String, limit: Int = 5, completion: @escaping ([SearchItem]) -> Void) {
+        stopFileSearch()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else {
+            completion([])
+            return
+        }
+
+        let mdq = NSMetadataQuery()
+        mdq.searchScopes = [NSMetadataQueryUserHomeScope]
+        mdq.predicate = NSPredicate(
+            format: "kMDItemDisplayName LIKE[cd] %@ AND kMDItemContentType != 'com.apple.application-bundle'",
+            "*\(trimmed)*"
+        )
+        mdq.sortDescriptors = [NSSortDescriptor(key: kMDItemContentModificationDate as String, ascending: false)]
+
+        let home = NSHomeDirectory()
+        let collect: () -> Void = { [weak self, weak mdq] in
+            guard let self, let mdq else { return }
+            mdq.disableUpdates()
+            var items: [SearchItem] = []
+            let count = min(mdq.resultCount, 40)
+            for i in 0..<count {
+                guard let mdItem = mdq.result(at: i) as? NSMetadataItem,
+                      let path = mdItem.value(forAttribute: kMDItemPath as String) as? String else {
+                    continue
+                }
+                if path.contains("/Library/") || path.contains("/.") || path.hasSuffix(".app") {
+                    continue
+                }
+                let url = URL(fileURLWithPath: path)
+                let displayName = (mdItem.value(forAttribute: kMDItemDisplayName as String) as? String) ?? url.lastPathComponent
+                let shortPath = path.hasPrefix(home) ? "~" + path.dropFirst(home.count) : path
+                items.append(SearchItem(
+                    title: displayName,
+                    subtitle: shortPath,
+                    icon: NSWorkspace.shared.icon(forFile: path),
+                    kind: .file(url)
+                ))
+                if items.count >= limit { break }
+            }
+            self.stopFileSearch()
+            completion(items)
+        }
+
+        let finishToken = NotificationCenter.default.addObserver(
+            forName: .NSMetadataQueryDidFinishGathering,
+            object: mdq,
+            queue: .main
+        ) { _ in collect() }
+
+        fileObserverTokens = [finishToken]
+        fileQuery = mdq
+        mdq.start()
+    }
+
+    func recordAppLaunch(_ url: URL) {
+        usage[url.path, default: 0] += 1
+        ConfigStore.bumpUsage(for: url.path)
+    }
+
+    func openGoogleInChrome(_ query: String) {
+        let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        guard let url = URL(string: "https://www.google.com/search?q=\(encoded)") else { return }
+        if FileManager.default.fileExists(atPath: Self.chromeURL.path) {
+            NSWorkspace.shared.open([url], withApplicationAt: Self.chromeURL, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func isSubsequence(_ needle: String, of haystack: String) -> Bool {
+        var idx = haystack.startIndex
+        for ch in needle {
+            guard let found = haystack[idx...].firstIndex(of: ch) else { return false }
+            idx = haystack.index(after: found)
+        }
+        return true
+    }
+}

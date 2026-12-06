@@ -391,7 +391,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func openConfigFile() {
         _ = ConfigStore.loadConfig()
-        NSWorkspace.shared.open(ConfigStore.configURL)
+        let configURL = ConfigStore.configURL
+        if let vscodeURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.VSCode") {
+            NSWorkspace.shared.open([configURL], withApplicationAt: vscodeURL, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(configURL)
+        }
     }
 
     @objc private func cancelClicked() {

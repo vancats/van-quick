@@ -1,4 +1,4 @@
-# van-quick (QuickBar)
+# van-quick-bar (QuickBar)
 
 轻量、零第三方依赖的 **macOS 原生 Swift 启动器**，专为替代 Alfred 常用高频场景而设计：应用启动、Spotlight 文件检索、Google 搜索与多源实时翻译。
 
@@ -64,7 +64,7 @@
 ### 让 AI 一句话自动安装（推荐）
 在新 Mac 上直接复制下面这句话发给任意 AI 助手即可完成安装：
 
-> 请帮我从 https://github.com/vancats/van-quick 安装 macOS 启动器 QuickBar：克隆到临时目录后执行 `./build.sh --self-test --restart` 原生编译安装到 `/Applications/QuickBar.app` 并配置开机自启（如本机未安装 Xcode Command Line Tools，则改为下载最新 GitHub Release 的 `QuickBar.zip` 解压到 `/Applications`、执行 `xattr -cr /Applications/QuickBar.app` 后启动），完成后帮我检查运行状态并提醒处理 Spotlight `⌘+Space` 冲突及填写翻译 API 配置。
+> 请帮我从 https://github.com/vancats/van-quick-bar 安装 macOS 启动器 QuickBar：克隆到临时目录后执行 `./build.sh --self-test --restart` 原生编译安装到 `/Applications/QuickBar.app` 并配置开机自启（如本机未安装 Xcode Command Line Tools，则改为下载最新 GitHub Release 的 `QuickBar.zip` 解压到 `/Applications`、执行 `xattr -cr /Applications/QuickBar.app` 后启动），完成后帮我检查运行状态并提醒处理 Spotlight `⌘+Space` 冲突及填写翻译 API 配置。
 
 ### 环境要求
 - macOS 13.0+（Apple Silicon / Intel 均可原生编译）
@@ -75,8 +75,8 @@
 
 ### 一键编译安装
 ```bash
-git clone https://github.com/vancats/van-quick.git
-cd van-quick
+git clone https://github.com/vancats/van-quick-bar.git
+cd van-quick-bar
 
 # 编译生成 /Applications/QuickBar.app、运行内置自检并自动启动/重启
 ./build.sh --self-test --restart
@@ -114,7 +114,7 @@ cd van-quick
    - **在顶部菜单栏显示图标**：取消勾选即可彻底隐身运行。
    - **开机自动启动 QuickBar**：自动管理用户级 LaunchAgent（`~/Library/LaunchAgents/me.vancats.quickbar.plist`），支持仅崩溃重启、主动退出不拉起。
 4. **自动更新**：
-   - 默认读取 `https://github.com/vancats/van-quick/releases/latest/download/latest.json`，**无需配置 Token，且不占用 `api.github.com` 60 次/小时限额**。
+   - 默认读取 `https://github.com/vancats/van-quick-bar/releases/latest/download/latest.json`，**无需配置 Token，且不占用 `api.github.com` 60 次/小时限额**。
    - 默认每天静默检查一次，也可随时在顶部菜单栏或设置窗口点击「立即检查更新」。
 5. **打开配置文件**：点击设置窗口左下角按钮时，优先调用 **Visual Studio Code**（`com.microsoft.VSCode`）打开 `config.json`（未安装时回退系统默认应用）。
 
@@ -130,7 +130,7 @@ cd van-quick
 ## 项目结构
 
 ```text
-van-quick/
+van-quick-bar/
 ├── Sources/
 │   ├── Config.swift            # 配置模型、向后兼容解码、热键编解码与持久化
 │   ├── MathCalculator.swift    # 纯 Swift 递归下降数学表达式计算器

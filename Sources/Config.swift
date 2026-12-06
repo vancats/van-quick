@@ -24,7 +24,7 @@ struct AppConfig: Codable {
     var translateHotkey: String  // e.g. "opt+cmd+space"
     var translatePrefix: String  // e.g. "y "
     var showMenuBarIcon: Bool
-    var updateRepo: String       // e.g. "vancats/van-quick"
+    var updateRepo: String       // e.g. "vancats/van-quick-bar"
     var autoCheckUpdates: Bool
 
     static let defaultConfig = AppConfig(
@@ -38,7 +38,7 @@ struct AppConfig: Codable {
         translateHotkey: "opt+cmd+space",
         translatePrefix: "y ",
         showMenuBarIcon: true,
-        updateRepo: "vancats/van-quick",
+        updateRepo: "vancats/van-quick-bar",
         autoCheckUpdates: true
     )
 
@@ -53,7 +53,7 @@ struct AppConfig: Codable {
         translateHotkey: String = "opt+cmd+space",
         translatePrefix: String = "y ",
         showMenuBarIcon: Bool = true,
-        updateRepo: String = "vancats/van-quick",
+        updateRepo: String = "vancats/van-quick-bar",
         autoCheckUpdates: Bool = true
     ) {
         self.translationProvider = translationProvider
@@ -90,7 +90,8 @@ struct AppConfig: Codable {
         let rawPrefix = try c.decodeIfPresent(String.self, forKey: .translatePrefix) ?? def.translatePrefix
         translatePrefix = Self.normalizeTranslatePrefix(rawPrefix)
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? def.showMenuBarIcon
-        updateRepo = try c.decodeIfPresent(String.self, forKey: .updateRepo) ?? def.updateRepo
+        let rawRepo = try c.decodeIfPresent(String.self, forKey: .updateRepo) ?? def.updateRepo
+        updateRepo = rawRepo == "vancats/van-quick" ? def.updateRepo : rawRepo
         autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? def.autoCheckUpdates
     }
 }

@@ -1071,8 +1071,8 @@ func runSelfTest() {
     print("[PASS] LLM helpers & Google URL encoding verified")
 
     // 3b. UpdateManager manifest, version compare & SHA256 verification
-    assert(UpdateManager.manifestURL(for: "vancats/van-quick")?.absoluteString == "https://github.com/vancats/van-quick/releases/latest/download/latest.json")
-    let sampleManifest = #"{"version":"1.0.2","tag":"v1.0.2","notes":"test","zipUrl":"https://github.com/vancats/van-quick/releases/download/v1.0.2/QuickBar.zip","sha256":"abc123"}"#
+    assert(UpdateManager.manifestURL(for: "vancats/van-quick-bar")?.absoluteString == "https://github.com/vancats/van-quick-bar/releases/latest/download/latest.json")
+    let sampleManifest = #"{"version":"1.0.2","tag":"v1.0.2","notes":"test","zipUrl":"https://github.com/vancats/van-quick-bar/releases/download/v1.0.2/QuickBar.zip","sha256":"abc123"}"#
     let parsedManifest = UpdateManager.parseManifest(data: Data(sampleManifest.utf8))
     assert(parsedManifest?.version == "1.0.2" && parsedManifest?.sha256 == "abc123")
     assert(UpdateManager.compareVersions("1.0.0", "1.0.1") == .orderedAscending)

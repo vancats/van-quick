@@ -8,7 +8,7 @@
   "translateHotkey": "opt+cmd+space",
   "translatePrefix": "y ",
   "translationProvider": "youdao",
-  "updateRepo": "vancats/van-quick",
+  "updateRepo": "vancats/van-quick-bar",
   "youdaoAppKey": "YOUR_YOUDAO_APP_KEY",
   "youdaoSecret": "YOUR_YOUDAO_APP_SECRET"
 }

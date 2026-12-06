@@ -522,12 +522,14 @@ enum LaunchAtLoginStore {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let showNotification = Notification.Name("me.vancats.quickbar.show")
+    private static let launchPromptKey = "QuickBar.hasPromptedLaunchAtLogin"
 
     private var statusItem: NSStatusItem?
     private var searchMenuItem: NSMenuItem?
     private var translateMenuItem: NSMenuItem?
     private var controller: LauncherController!
     private var settingsController: SettingsWindowController?
+    private let updateManager = UpdateManager()
     private var hotKeyRefs: [EventHotKeyRef?] = []
     private var eventHandlerInstalled = false
     private var config = ConfigStore.loadConfig()
@@ -555,6 +557,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             selector: #selector(handleExternalShow),
             name: Self.showNotification,
             object: nil
+        )
+
+        promptLaunchAtLoginIfFirstRun()
+        updateManager.startDailySchedule(
+            configProvider: { [weak self] in self?.config ?? ConfigStore.loadConfig() },
+            onUpdateFound: { [weak self] release in
+                self?.presentUpdateAvailableAlert(release: release, token: self?.config.githubToken ?? "")
+            }
         )
     }
 
@@ -621,6 +631,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 menu.addItem(transItem)
                 menu.addItem(.separator())
                 menu.addItem(NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ","))
+                menu.addItem(NSMenuItem(title: "检查更新…", action: #selector(checkUpdatesFromMenu), keyEquivalent: ""))
                 menu.addItem(NSMenuItem(title: "重新扫描应用", action: #selector(rescanApps), keyEquivalent: ""))
                 menu.addItem(.separator())
                 menu.addItem(NSMenuItem(title: "退出 QuickBar", action: #selector(quitApp), keyEquivalent: "q"))
@@ -663,10 +674,103 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     } else {
                         _ = self.registerHotKeys()
                     }
+                },
+                onCheckUpdate: { [weak self] previewConfig in
+                    self?.performManualUpdateCheck(using: previewConfig)
                 }
             )
         }
         settingsController?.showWindow(with: config)
+    }
+
+    @objc private func checkUpdatesFromMenu() {
+        performManualUpdateCheck(using: config)
+    }
+
+    private func promptLaunchAtLoginIfFirstRun() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: Self.launchPromptKey) else { return }
+        if LaunchAtLoginStore.isEnabled {
+            defaults.set(true, forKey: Self.launchPromptKey)
+            return
+        }
+        defaults.set(true, forKey: Self.launchPromptKey)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            let inApplications = Bundle.main.bundlePath.hasPrefix("/Applications/")
+            if inApplications {
+                alert.messageText = "是否开启 QuickBar 开机自动启动？"
+                alert.informativeText = "开启后，每次登录 macOS 会自动在后台启动 QuickBar（随时可在设置中关闭）。"
+                alert.addButton(withTitle: "开启开机自启")
+                alert.addButton(withTitle: "暂不开启")
+                if alert.runModal() == .alertFirstButtonReturn {
+                    LaunchAtLoginStore.setEnabled(true)
+                }
+            } else {
+                alert.messageText = "建议先将 QuickBar 移入「应用程序」文件夹"
+                alert.informativeText = "当前从 \(Bundle.main.bundlePath) 运行。请将 QuickBar.app 拖入 /Applications 后再打开设置开启「开机自动启动」，避免路径失效。"
+                alert.addButton(withTitle: "知道了")
+                alert.runModal()
+            }
+        }
+    }
+
+    private func performManualUpdateCheck(using checkConfig: AppConfig) {
+        updateManager.checkForUpdates(config: checkConfig, recordTimestamp: true) { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .updateAvailable(let release):
+                self.presentUpdateAvailableAlert(release: release, token: checkConfig.githubToken)
+            case .upToDate(let current, let latest):
+                self.showInfoAlert(
+                    title: "当前已是最新版本",
+                    message: "当前版本 v\(current)（远端最新 v\(latest)）。"
+                )
+            case .missingToken:
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.alertStyle = .informational
+                alert.messageText = "尚未配置 GitHub Token"
+                alert.informativeText = "由于更新仓库为私有仓库，请先在「设置 → 自动更新」填入仅限 \(checkConfig.updateRepo) 只读（Contents: Read-only）的 Fine-grained Token。"
+                alert.addButton(withTitle: "打开设置")
+                alert.addButton(withTitle: "取消")
+                if alert.runModal() == .alertFirstButtonReturn {
+                    self.openSettings()
+                }
+            case .error(let msg):
+                self.showInfoAlert(title: "检查更新失败", message: msg, style: .warning)
+            }
+        }
+    }
+
+    private func presentUpdateAvailableAlert(release: ReleaseInfo, token: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "发现 QuickBar 新版本 v\(release.version)"
+        let notesText = release.notes.isEmpty ? "无更新说明" : release.notes
+        alert.informativeText = "当前版本：v\(UpdateManager.currentVersion)\n最新版本：v\(release.version)\n\n更新内容：\n\(notesText)"
+        alert.addButton(withTitle: "立即更新")
+        alert.addButton(withTitle: "稍后提醒")
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            updateManager.installUpdate(release: release, token: token) { [weak self] errMsg in
+                self?.showInfoAlert(title: "安装更新失败", message: errMsg, style: .warning)
+            }
+        }
+    }
+
+    private func showInfoAlert(title: String, message: String, style: NSAlert.Style = .informational) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = style
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "好")
+        alert.runModal()
     }
 
     private func applyUpdatedConfig(_ updated: AppConfig) -> String? {
@@ -802,6 +906,16 @@ func runSelfTest() {
     let gURL = SearchEngine.googleSearchURL(for: "C++ & Swift")?.absoluteString ?? ""
     assert(gURL.contains("C%2B%2B") && gURL.contains("%26"), "Google URL query encoding failed: \(gURL)")
     print("[PASS] LLM helpers & Google URL encoding verified")
+
+    // 3b. UpdateManager version compare & SHA256 verification
+    assert(UpdateManager.compareVersions("1.0.0", "1.0.1") == .orderedAscending)
+    assert(UpdateManager.compareVersions("v1.2.0", "1.1.9") == .orderedDescending)
+    assert(UpdateManager.compareVersions("v1.0.0", "1.0.0") == .orderedSame)
+    let shaProbeURL = FileManager.default.temporaryDirectory.appendingPathComponent("qb-sha-test-\(UUID().uuidString)")
+    try! Data("abc".utf8).write(to: shaProbeURL)
+    defer { try? FileManager.default.removeItem(at: shaProbeURL) }
+    assert((try? UpdateManager.sha256Hex(of: shaProbeURL)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    print("[PASS] UpdateManager version compare & SHA256 verified")
 
     // 4. App search + Settings trigger
     let engine = SearchEngine()

@@ -4,10 +4,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="QuickBar"
 BUNDLE_ID="me.vancats.quickbar"
-VERSION="1.0.0"
+VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
 APP_PATH="/Applications/${APP_NAME}.app"
 UNIVERSAL=0
 BUILD_DMG=0
+BUILD_ZIP=0
 DO_RESTART=0
 DO_SELFTEST=0
 
@@ -17,6 +18,7 @@ Usage: ./build.sh [options]
   --output <path>   Output .app path (default: /Applications/QuickBar.app)
   --universal       Build arm64 + x86_64 universal binary (requires SDK support)
   --dmg             Also package dist/QuickBar.dmg for drag-and-drop install
+  --zip             Also package dist/QuickBar.zip + .sha256 for GitHub Release updates
   --restart         Restart QuickBar after build (or launch it if not running)
   --self-test       Run built-in self-test after build
   -h, --help        Show this help
@@ -35,6 +37,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --dmg)
       BUILD_DMG=1
+      shift
+      ;;
+    --zip)
+      BUILD_ZIP=1
       shift
       ;;
     --restart)
@@ -64,6 +70,7 @@ SOURCES=(
   "$ROOT/Sources/Config.swift"
   "$ROOT/Sources/YoudaoTranslator.swift"
   "$ROOT/Sources/SearchEngine.swift"
+  "$ROOT/Sources/UpdateManager.swift"
   "$ROOT/Sources/SettingsWindow.swift"
   "$ROOT/Sources/MainApp.swift"
 )
@@ -140,6 +147,16 @@ echo "Built $APP_PATH ($(file -b "$APP_PATH/Contents/MacOS/$APP_NAME"))"
 if [[ "$DO_SELFTEST" -eq 1 ]]; then
   echo "Running self-test..."
   "$APP_PATH/Contents/MacOS/$APP_NAME" --self-test
+fi
+
+if [[ "$BUILD_ZIP" -eq 1 ]]; then
+  mkdir -p "$ROOT/dist"
+  ZIP_OUT="$ROOT/dist/${APP_NAME}.zip"
+  SHA_OUT="$ROOT/dist/${APP_NAME}.zip.sha256"
+  rm -f "$ZIP_OUT" "$SHA_OUT"
+  ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$ZIP_OUT"
+  (cd "$ROOT/dist" && shasum -a 256 "${APP_NAME}.zip" > "${APP_NAME}.zip.sha256")
+  echo "Packaged $ZIP_OUT (sha256: $(awk '{print $1}' "$SHA_OUT"))"
 fi
 
 if [[ "$BUILD_DMG" -eq 1 ]]; then

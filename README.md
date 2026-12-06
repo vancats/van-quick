@@ -25,6 +25,9 @@
 - **顶部菜单栏可控**：默认在顶部菜单栏显示放大镜图标并提供「设置…」入口；支持在设置中一键**隐藏顶部菜单栏图标**。
 - **隐藏后的保底入口**：即使关闭了顶部菜单栏图标，仍可随时在搜索框按 **`⌘ + ,`** 或输入 **`设置` / `settings`** 打开设置窗口。
 - **可视化快捷键录制**：点击即录组合键，录制期间自动挂起旧热键防误触，保存时若遇冲突会自动提示并回滚，防止失去可用快捷键。
+- **新机开机自启引导与每日自动更新**：
+  - 新 Mac 首次打开自动弹窗引导开启开机自启（若在 DMG / 下载目录中运行会先提示移入 `/Applications`）。
+  - 支持从私有 GitHub 仓库每天静默检查一次新版本，弹窗展示更新说明并支持**一键下载、SHA256 校验、签名验证、原子替换并重启**。
 - **真正独立的 `.app` 包**：构建脚本自动绘制高清 `AppIcon.icns`、生成 `Info.plist` / `PkgInfo` 并完成本地签名，具备单实例保护（已运行时再次打开 App 直接呼出搜索框）。
 
 ---
@@ -63,13 +66,17 @@ cd van-quick
 ./build.sh --self-test --restart
 ```
 
-### 构建选项
+### 构建与发版选项
 ```bash
 ./build.sh                          # 仅原生编译输出到 /Applications/QuickBar.app
 ./build.sh --self-test --restart    # 编译 + 跑核心自检 + 启动或平滑重启
 ./build.sh --dmg                    # 额外生成 dist/QuickBar.dmg（拖入 Applications 即可分发安装）
+./build.sh --zip                    # 额外生成 dist/QuickBar.zip 与 .sha256 校验文件
 ./build.sh --universal              # 构建 arm64 + x86_64 通用二进制（需本机 SDK 支持双架构）
 ./build.sh --output ./QuickBar.app  # 输出到自定义路径
+
+# 发布新版到私有 GitHub Release（自动编译、打包 zip+sha256、打 tag、上传资产）
+./release.sh 1.0.1 "本次更新内容说明"
 ```
 
 > **跨机拷贝提示**：由于使用本地 ad-hoc 签名（无 Apple Developer ID 公证），如果将 `QuickBar.dmg` 直接拷贝到另一台 Mac 首次打开遇到系统拦截，右键选择「打开」或执行以下命令即可：
@@ -90,6 +97,9 @@ cd van-quick
 3. **显示与启动**：
    - **在顶部菜单栏显示图标**：取消勾选即可彻底隐身运行。
    - **开机自动启动 QuickBar**：自动管理用户级 LaunchAgent（`~/Library/LaunchAgents/me.vancats.quickbar.plist`），支持仅崩溃重启、主动退出不拉起。
+4. **自动更新（GitHub 私有仓库）**：
+   - 默认指向 `vancats/van-quick`，在 GitHub 创建一个仅限该仓库、权限为 `Contents: Read-only` 的 **Fine-grained PAT** 填入设置即可。
+   - 默认每天静默检查一次，也可随时在顶部菜单栏或设置窗口点击「检查更新」。
 
 配置文件与使用频次数据默认保存在本机（权限 `0600`，不会被提交至仓库）：
 - 配置文件：`~/Library/Application Support/QuickBar/config.json`（格式参考 [config.example.json](config.example.json)）
@@ -106,11 +116,14 @@ van-quick/
 │   ├── Config.swift            # 配置模型、向后兼容解码、热键编解码与持久化
 │   ├── YoudaoTranslator.swift  # 有道智云 + OpenAI 兼容大模型多源翻译服务
 │   ├── SearchEngine.swift      # 应用模糊检索、频次排序、Spotlight 文件查询与 Chrome 搜索
+│   ├── UpdateManager.swift     # 私有 GitHub Release 每日检查、SHA256 校验与一键替换重启
 │   ├── SettingsWindow.swift    # 原生设置窗口与可视化快捷键录制控件
-│   └── MainApp.swift           # 浮窗 UI、Carbon 全局热键、单实例保护、菜单栏与自检入口
+│   └── MainApp.swift           # 浮窗 UI、Carbon 全局热键、开机引导、单实例保护与自检入口
 ├── scripts/
 │   └── generate_icon.swift     # 原生 CoreGraphics 生成高清 AppIcon.icns（零外部图片依赖）
-├── build.sh                    # 一键编译、生成图标、签名、自检与 DMG 打包脚本
+├── VERSION                     # 当前语义化版本号（build.sh 与 release.sh 共用）
+├── build.sh                    # 一键编译、生成图标、签名、自检与 DMG/ZIP 打包脚本
+├── release.sh                  # 一键发版脚本：构建、打 tag 并发布到 GitHub Release
 ├── config.example.json         # 脱敏配置模板
 └── README.md
 ```

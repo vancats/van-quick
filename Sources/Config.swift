@@ -24,6 +24,9 @@ struct AppConfig: Codable {
     var translateHotkey: String  // e.g. "opt+cmd+space"
     var translatePrefix: String  // e.g. "y "
     var showMenuBarIcon: Bool
+    var updateRepo: String       // e.g. "vancats/van-quick"
+    var githubToken: String      // Fine-grained PAT (Contents: Read-only)
+    var autoCheckUpdates: Bool
 
     static let defaultConfig = AppConfig(
         translationProvider: .youdao,
@@ -35,7 +38,10 @@ struct AppConfig: Codable {
         mainHotkey: "cmd+space",
         translateHotkey: "opt+cmd+space",
         translatePrefix: "y ",
-        showMenuBarIcon: true
+        showMenuBarIcon: true,
+        updateRepo: "vancats/van-quick",
+        githubToken: "",
+        autoCheckUpdates: true
     )
 
     init(
@@ -48,7 +54,10 @@ struct AppConfig: Codable {
         mainHotkey: String = "cmd+space",
         translateHotkey: String = "opt+cmd+space",
         translatePrefix: String = "y ",
-        showMenuBarIcon: Bool = true
+        showMenuBarIcon: Bool = true,
+        updateRepo: String = "vancats/van-quick",
+        githubToken: String = "",
+        autoCheckUpdates: Bool = true
     ) {
         self.translationProvider = translationProvider
         self.youdaoAppKey = youdaoAppKey
@@ -60,6 +69,9 @@ struct AppConfig: Codable {
         self.translateHotkey = translateHotkey
         self.translatePrefix = translatePrefix
         self.showMenuBarIcon = showMenuBarIcon
+        self.updateRepo = updateRepo
+        self.githubToken = githubToken
+        self.autoCheckUpdates = autoCheckUpdates
     }
 
     // Backward-compatible decode so older config.json files preserve existing keys
@@ -76,6 +88,9 @@ struct AppConfig: Codable {
         translateHotkey = try c.decodeIfPresent(String.self, forKey: .translateHotkey) ?? def.translateHotkey
         translatePrefix = try c.decodeIfPresent(String.self, forKey: .translatePrefix) ?? def.translatePrefix
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? def.showMenuBarIcon
+        updateRepo = try c.decodeIfPresent(String.self, forKey: .updateRepo) ?? def.updateRepo
+        githubToken = try c.decodeIfPresent(String.self, forKey: .githubToken) ?? def.githubToken
+        autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? def.autoCheckUpdates
     }
 }
 

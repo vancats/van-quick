@@ -118,6 +118,7 @@ final class HotkeyRecorderButton: NSButton {
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let onSave: (AppConfig) -> String?
     private let onSuspendHotKeys: (Bool) -> Void
+    private let onCheckUpdate: (AppConfig) -> Void
 
     private var mainRecorder: HotkeyRecorderButton!
     private var translateRecorder: HotkeyRecorderButton!
@@ -135,18 +136,23 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private let showMenuBarCheckbox = NSButton(checkboxWithTitle: "在顶部菜单栏显示图标", target: nil, action: nil)
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "开机自动启动 QuickBar", target: nil, action: nil)
+    private let updateRepoField = NSTextField()
+    private let githubTokenField = NSSecureTextField()
+    private let autoUpdateCheckbox = NSButton(checkboxWithTitle: "每天自动检查一次更新", target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")
 
     init(
         config: AppConfig,
         onSave: @escaping (AppConfig) -> String?,
-        onSuspendHotKeys: @escaping (Bool) -> Void
+        onSuspendHotKeys: @escaping (Bool) -> Void,
+        onCheckUpdate: @escaping (AppConfig) -> Void
     ) {
         self.onSave = onSave
         self.onSuspendHotKeys = onSuspendHotKeys
+        self.onCheckUpdate = onCheckUpdate
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 500),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 620),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -263,6 +269,28 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         root.addArrangedSubview(launchAtLoginCheckbox)
 
+        root.addArrangedSubview(makeDivider())
+
+        // 4. Private repository update section
+        root.addArrangedSubview(sectionHeader("自动更新（GitHub 私有仓库）"))
+        updateRepoField.placeholderString = "vancats/van-quick"
+        githubTokenField.placeholderString = "github_pat_... (仅需 Contents: Read-only)"
+        root.addArrangedSubview(formRow("更新仓库：", updateRepoField))
+        root.addArrangedSubview(formRow("GitHub Token：", githubTokenField))
+
+        let checkBtn = NSButton(title: "立即检查更新", target: self, action: #selector(checkUpdateClicked))
+        let verLabel = NSTextField(labelWithString: "当前版本 v\(UpdateManager.currentVersion)")
+        verLabel.font = .systemFont(ofSize: 12)
+        verLabel.textColor = .secondaryLabelColor
+        let updateSpacer = NSView()
+        updateSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let updateRow = NSStackView(views: [autoUpdateCheckbox, updateSpacer, verLabel, checkBtn])
+        updateRow.orientation = .horizontal
+        updateRow.alignment = .centerY
+        updateRow.spacing = 10
+        updateRow.widthAnchor.constraint(equalToConstant: 480).isActive = true
+        root.addArrangedSubview(updateRow)
+
         // Status / Error feedback
         statusLabel.font = .systemFont(ofSize: 12)
         statusLabel.textColor = .systemRed
@@ -338,6 +366,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         showMenuBarCheckbox.state = config.showMenuBarIcon ? .on : .off
         launchAtLoginCheckbox.state = LaunchAtLoginStore.isEnabled ? .on : .off
+        updateRepoField.stringValue = config.updateRepo
+        githubTokenField.stringValue = config.githubToken
+        autoUpdateCheckbox.state = config.autoCheckUpdates ? .on : .off
         syncProviderVisibility()
     }
 
@@ -371,6 +402,35 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window?.close()
     }
 
+    @objc private func checkUpdateClicked() {
+        onCheckUpdate(buildConfigFromFields())
+    }
+
+    private func buildConfigFromFields() -> AppConfig {
+        let selectedIdx = max(0, providerPopup.indexOfSelectedItem)
+        let provider = TranslationProvider.allCases[selectedIdx]
+        let rawPrefix = prefixField.stringValue
+        let prefix = rawPrefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "y " : rawPrefix
+        let rawRepo = updateRepoField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let repo = rawRepo.isEmpty ? AppConfig.defaultConfig.updateRepo : rawRepo
+
+        return AppConfig(
+            translationProvider: provider,
+            youdaoAppKey: youdaoKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+            youdaoSecret: youdaoSecretField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+            llmEndpoint: llmEndpointField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+            llmApiKey: llmApiKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+            llmModel: llmModelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+            mainHotkey: mainRecorder.hotkeySpec,
+            translateHotkey: translateRecorder.hotkeySpec,
+            translatePrefix: prefix,
+            showMenuBarIcon: showMenuBarCheckbox.state == .on,
+            updateRepo: repo,
+            githubToken: githubTokenField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+            autoCheckUpdates: autoUpdateCheckbox.state == .on
+        )
+    }
+
     @objc private func saveClicked() {
         mainRecorder.cancelRecordingIfNeeded()
         translateRecorder.cancelRecordingIfNeeded()
@@ -382,23 +442,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             return
         }
 
-        let selectedIdx = max(0, providerPopup.indexOfSelectedItem)
-        let provider = TranslationProvider.allCases[selectedIdx]
-        let rawPrefix = prefixField.stringValue
-        let prefix = rawPrefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "y " : rawPrefix
-
-        let updated = AppConfig(
-            translationProvider: provider,
-            youdaoAppKey: youdaoKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
-            youdaoSecret: youdaoSecretField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
-            llmEndpoint: llmEndpointField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
-            llmApiKey: llmApiKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
-            llmModel: llmModelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
-            mainHotkey: mainSpec,
-            translateHotkey: transSpec,
-            translatePrefix: prefix,
-            showMenuBarIcon: showMenuBarCheckbox.state == .on
-        )
+        let updated = buildConfigFromFields()
 
         LaunchAtLoginStore.setEnabled(launchAtLoginCheckbox.state == .on)
         if let errorMsg = onSave(updated) {

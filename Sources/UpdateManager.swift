@@ -4,7 +4,7 @@ import Foundation
 
 struct ReleaseAssetInfo {
     let name: String
-    let apiURL: URL
+    let downloadURL: URL
 }
 
 struct ReleaseInfo {
@@ -18,37 +18,18 @@ struct ReleaseInfo {
 enum UpdateCheckOutcome {
     case updateAvailable(ReleaseInfo)
     case upToDate(current: String, latest: String)
-    case missingToken
     case error(String)
-}
-
-// Strips Authorization header when GitHub redirects private asset downloads to signed S3 URLs
-private final class GitHubRedirectDelegate: NSObject, URLSessionTaskDelegate {
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        var next = request
-        if next.url?.host != "api.github.com" {
-            next.setValue(nil, forHTTPHeaderField: "Authorization")
-        }
-        completionHandler(next)
-    }
 }
 
 final class UpdateManager {
     private static let lastCheckKey = "QuickBar.lastUpdateCheckTimestamp"
     private static let checkInterval: TimeInterval = 24 * 60 * 60
 
-    private let redirectDelegate = GitHubRedirectDelegate()
     private lazy var session: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 20
         cfg.timeoutIntervalForResource = 120
-        return URLSession(configuration: cfg, delegate: redirectDelegate, delegateQueue: nil)
+        return URLSession(configuration: cfg)
     }()
 
     private var schedulerTimer: Timer?
@@ -100,7 +81,6 @@ final class UpdateManager {
     private func runScheduledCheckIfDue(configProvider: () -> AppConfig, onUpdateFound: @escaping (ReleaseInfo) -> Void) {
         let cfg = configProvider()
         guard cfg.autoCheckUpdates else { return }
-        guard !cfg.githubToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
 
         let last = UserDefaults.standard.double(forKey: Self.lastCheckKey)
         let now = Date().timeIntervalSince1970
@@ -121,13 +101,8 @@ final class UpdateManager {
         guard !isChecking else { return }
 
         let repo = config.updateRepo.trimmingCharacters(in: .whitespacesAndNewlines)
-        let token = config.githubToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !repo.isEmpty, repo.contains("/") else {
             DispatchQueue.main.async { completion(.error("更新仓库格式无效，应为 owner/repo")) }
-            return
-        }
-        guard !token.isEmpty else {
-            DispatchQueue.main.async { completion(.missingToken) }
             return
         }
         guard let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest") else {
@@ -138,7 +113,6 @@ final class UpdateManager {
         isChecking = true
         var req = URLRequest(url: url)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("QuickBar/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
 
         session.dataTask(with: req) { [weak self] data, response, error in
@@ -153,12 +127,12 @@ final class UpdateManager {
                 DispatchQueue.main.async { completion(.error("空响应 (HTTP \(status))")) }
                 return
             }
-            if status == 401 || status == 403 {
-                DispatchQueue.main.async { completion(.error("GitHub Token 无效或权限不足 (HTTP \(status))，请确认包含 Contents: Read-only")) }
+            if status == 403 {
+                DispatchQueue.main.async { completion(.error("GitHub 接口访问频次受限 (HTTP 403)，请稍后再试")) }
                 return
             }
             if status == 404 {
-                DispatchQueue.main.async { completion(.error("未找到 Release 或仓库无权访问 (HTTP 404)")) }
+                DispatchQueue.main.async { completion(.error("未找到公开 Release (HTTP 404)")) }
                 return
             }
             guard status == 200,
@@ -177,12 +151,12 @@ final class UpdateManager {
             var shaAsset: ReleaseAssetInfo?
             for item in assets {
                 guard let name = item["name"] as? String,
-                      let urlStr = item["url"] as? String,
-                      let assetURL = URL(string: urlStr) else { continue }
+                      let urlStr = item["browser_download_url"] as? String,
+                      let downloadURL = URL(string: urlStr) else { continue }
                 if name.lowercased().hasSuffix(".zip") && zipAsset == nil {
-                    zipAsset = ReleaseAssetInfo(name: name, apiURL: assetURL)
+                    zipAsset = ReleaseAssetInfo(name: name, downloadURL: downloadURL)
                 } else if name.lowercased().hasSuffix(".sha256") && shaAsset == nil {
-                    shaAsset = ReleaseAssetInfo(name: name, apiURL: assetURL)
+                    shaAsset = ReleaseAssetInfo(name: name, downloadURL: downloadURL)
                 }
             }
 
@@ -205,7 +179,6 @@ final class UpdateManager {
 
     func downloadAndVerifyAsset(
         release: ReleaseInfo,
-        token: String,
         completion: @escaping (Result<URL, Error>) -> Void
     ) {
         let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent("QuickBarUpdate-\(UUID().uuidString)")
@@ -217,7 +190,7 @@ final class UpdateManager {
         }
 
         let zipDest = stageDir.appendingPathComponent(release.zipAsset.name)
-        downloadAsset(release.zipAsset.apiURL, token: token, to: zipDest) { [weak self] zipRes in
+        downloadFile(release.zipAsset.downloadURL, to: zipDest) { [weak self] zipRes in
             guard let self else { return }
             switch zipRes {
             case .failure(let err):
@@ -229,7 +202,7 @@ final class UpdateManager {
                     return
                 }
                 let shaDest = stageDir.appendingPathComponent(shaAsset.name)
-                self.downloadAsset(shaAsset.apiURL, token: token, to: shaDest) { shaRes in
+                self.downloadFile(shaAsset.downloadURL, to: shaDest) { shaRes in
                     switch shaRes {
                     case .failure(let err):
                         try? FileManager.default.removeItem(at: stageDir)
@@ -257,11 +230,11 @@ final class UpdateManager {
         }
     }
 
-    func installUpdate(release: ReleaseInfo, token: String, onError: @escaping (String) -> Void) {
+    func installUpdate(release: ReleaseInfo, onError: @escaping (String) -> Void) {
         guard !isInstalling else { return }
         isInstalling = true
 
-        downloadAndVerifyAsset(release: release, token: token) { [weak self] result in
+        downloadAndVerifyAsset(release: release) { [weak self] result in
             guard let self else { return }
             switch result {
             case .failure(let err):
@@ -307,10 +280,8 @@ final class UpdateManager {
         }
     }
 
-    private func downloadAsset(_ url: URL, token: String, to destination: URL, completion: @escaping (Result<Void, Error>) -> Void) {
+    private func downloadFile(_ url: URL, to destination: URL, completion: @escaping (Result<Void, Error>) -> Void) {
         var req = URLRequest(url: url)
-        req.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("QuickBar/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
 
         session.downloadTask(with: req) { tempURL, response, error in

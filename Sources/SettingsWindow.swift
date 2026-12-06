@@ -137,7 +137,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let showMenuBarCheckbox = NSButton(checkboxWithTitle: "在顶部菜单栏显示图标", target: nil, action: nil)
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "开机自动启动 QuickBar", target: nil, action: nil)
     private let updateRepoField = NSTextField()
-    private let githubTokenField = NSSecureTextField()
     private let autoUpdateCheckbox = NSButton(checkboxWithTitle: "每天自动检查一次更新", target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")
 
@@ -271,12 +270,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         root.addArrangedSubview(makeDivider())
 
-        // 4. Private repository update section
-        root.addArrangedSubview(sectionHeader("自动更新（GitHub 私有仓库）"))
+        // 4. Public GitHub Release update section
+        root.addArrangedSubview(sectionHeader("自动更新（GitHub Releases）"))
         updateRepoField.placeholderString = "vancats/van-quick"
-        githubTokenField.placeholderString = "github_pat_... (仅需 Contents: Read-only)"
         root.addArrangedSubview(formRow("更新仓库：", updateRepoField))
-        root.addArrangedSubview(formRow("GitHub Token：", githubTokenField))
 
         let checkBtn = NSButton(title: "立即检查更新", target: self, action: #selector(checkUpdateClicked))
         let verLabel = NSTextField(labelWithString: "当前版本 v\(UpdateManager.currentVersion)")
@@ -367,7 +364,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         showMenuBarCheckbox.state = config.showMenuBarIcon ? .on : .off
         launchAtLoginCheckbox.state = LaunchAtLoginStore.isEnabled ? .on : .off
         updateRepoField.stringValue = config.updateRepo
-        githubTokenField.stringValue = config.githubToken
         autoUpdateCheckbox.state = config.autoCheckUpdates ? .on : .off
         syncProviderVisibility()
     }
@@ -426,7 +422,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             translatePrefix: prefix,
             showMenuBarIcon: showMenuBarCheckbox.state == .on,
             updateRepo: repo,
-            githubToken: githubTokenField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
             autoCheckUpdates: autoUpdateCheckbox.state == .on
         )
     }

@@ -1,6 +1,5 @@
 {
   "autoCheckUpdates": true,
-  "githubToken": "",
   "llmApiKey": "",
   "llmEndpoint": "https://api.openai.com/v1/chat/completions",
   "llmModel": "gpt-4o-mini",

@@ -25,7 +25,6 @@ struct AppConfig: Codable {
     var translatePrefix: String  // e.g. "y "
     var showMenuBarIcon: Bool
     var updateRepo: String       // e.g. "vancats/van-quick"
-    var githubToken: String      // Fine-grained PAT (Contents: Read-only)
     var autoCheckUpdates: Bool
 
     static let defaultConfig = AppConfig(
@@ -40,7 +39,6 @@ struct AppConfig: Codable {
         translatePrefix: "y ",
         showMenuBarIcon: true,
         updateRepo: "vancats/van-quick",
-        githubToken: "",
         autoCheckUpdates: true
     )
 
@@ -56,7 +54,6 @@ struct AppConfig: Codable {
         translatePrefix: String = "y ",
         showMenuBarIcon: Bool = true,
         updateRepo: String = "vancats/van-quick",
-        githubToken: String = "",
         autoCheckUpdates: Bool = true
     ) {
         self.translationProvider = translationProvider
@@ -70,7 +67,6 @@ struct AppConfig: Codable {
         self.translatePrefix = translatePrefix
         self.showMenuBarIcon = showMenuBarIcon
         self.updateRepo = updateRepo
-        self.githubToken = githubToken
         self.autoCheckUpdates = autoCheckUpdates
     }
 
@@ -89,7 +85,6 @@ struct AppConfig: Codable {
         translatePrefix = try c.decodeIfPresent(String.self, forKey: .translatePrefix) ?? def.translatePrefix
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? def.showMenuBarIcon
         updateRepo = try c.decodeIfPresent(String.self, forKey: .updateRepo) ?? def.updateRepo
-        githubToken = try c.decodeIfPresent(String.self, forKey: .githubToken) ?? def.githubToken
         autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? def.autoCheckUpdates
     }
 }

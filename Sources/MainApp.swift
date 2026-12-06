@@ -563,7 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateManager.startDailySchedule(
             configProvider: { [weak self] in self?.config ?? ConfigStore.loadConfig() },
             onUpdateFound: { [weak self] release in
-                self?.presentUpdateAvailableAlert(release: release, token: self?.config.githubToken ?? "")
+                self?.presentUpdateAvailableAlert(release: release)
             }
         )
     }
@@ -723,30 +723,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             switch outcome {
             case .updateAvailable(let release):
-                self.presentUpdateAvailableAlert(release: release, token: checkConfig.githubToken)
+                self.presentUpdateAvailableAlert(release: release)
             case .upToDate(let current, let latest):
                 self.showInfoAlert(
                     title: "当前已是最新版本",
                     message: "当前版本 v\(current)（远端最新 v\(latest)）。"
                 )
-            case .missingToken:
-                NSApp.activate(ignoringOtherApps: true)
-                let alert = NSAlert()
-                alert.alertStyle = .informational
-                alert.messageText = "尚未配置 GitHub Token"
-                alert.informativeText = "由于更新仓库为私有仓库，请先在「设置 → 自动更新」填入仅限 \(checkConfig.updateRepo) 只读（Contents: Read-only）的 Fine-grained Token。"
-                alert.addButton(withTitle: "打开设置")
-                alert.addButton(withTitle: "取消")
-                if alert.runModal() == .alertFirstButtonReturn {
-                    self.openSettings()
-                }
             case .error(let msg):
                 self.showInfoAlert(title: "检查更新失败", message: msg, style: .warning)
             }
         }
     }
 
-    private func presentUpdateAvailableAlert(release: ReleaseInfo, token: String) {
+    private func presentUpdateAvailableAlert(release: ReleaseInfo) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.alertStyle = .informational
@@ -757,7 +746,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "稍后提醒")
 
         if alert.runModal() == .alertFirstButtonReturn {
-            updateManager.installUpdate(release: release, token: token) { [weak self] errMsg in
+            updateManager.installUpdate(release: release) { [weak self] errMsg in
                 self?.showInfoAlert(title: "安装更新失败", message: errMsg, style: .warning)
             }
         }

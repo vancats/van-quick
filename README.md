@@ -27,7 +27,7 @@
 - **可视化快捷键录制**：点击即录组合键，录制期间自动挂起旧热键防误触，保存时若遇冲突会自动提示并回滚，防止失去可用快捷键。
 - **新机开机自启引导与每日自动更新**：
   - 新 Mac 首次打开自动弹窗引导开启开机自启（若在 DMG / 下载目录中运行会先提示移入 `/Applications`）。
-  - 支持从私有 GitHub 仓库每天静默检查一次新版本，弹窗展示更新说明并支持**一键下载、SHA256 校验、签名验证、原子替换并重启**。
+  - 支持从 GitHub Releases 每天静默检查一次新版本（免 Token 零配置），弹窗展示更新说明并支持**一键下载、SHA256 校验、签名验证、原子替换并重启**。
 - **真正独立的 `.app` 包**：构建脚本自动绘制高清 `AppIcon.icns`、生成 `Info.plist` / `PkgInfo` 并完成本地签名，具备单实例保护（已运行时再次打开 App 直接呼出搜索框）。
 
 ---
@@ -75,7 +75,7 @@ cd van-quick
 ./build.sh --universal              # 构建 arm64 + x86_64 通用二进制（需本机 SDK 支持双架构）
 ./build.sh --output ./QuickBar.app  # 输出到自定义路径
 
-# 发布新版到私有 GitHub Release（自动编译、打包 zip+sha256、打 tag、上传资产）
+# 发布新版到 GitHub Release（自动编译、打包 zip+sha256、打 tag、上传资产）
 ./release.sh 1.0.1 "本次更新内容说明"
 ```
 
@@ -97,8 +97,8 @@ cd van-quick
 3. **显示与启动**：
    - **在顶部菜单栏显示图标**：取消勾选即可彻底隐身运行。
    - **开机自动启动 QuickBar**：自动管理用户级 LaunchAgent（`~/Library/LaunchAgents/me.vancats.quickbar.plist`），支持仅崩溃重启、主动退出不拉起。
-4. **自动更新（GitHub 私有仓库）**：
-   - 默认指向 `vancats/van-quick`，在 GitHub 创建一个仅限该仓库、权限为 `Contents: Read-only` 的 **Fine-grained PAT** 填入设置即可。
+4. **自动更新（GitHub Releases）**：
+   - 默认指向公开仓库 `vancats/van-quick`，**无需配置任何 Token**，新电脑安装即用。
    - 默认每天静默检查一次，也可随时在顶部菜单栏或设置窗口点击「检查更新」。
 
 配置文件与使用频次数据默认保存在本机（权限 `0600`，不会被提交至仓库）：
@@ -116,7 +116,7 @@ van-quick/
 │   ├── Config.swift            # 配置模型、向后兼容解码、热键编解码与持久化
 │   ├── YoudaoTranslator.swift  # 有道智云 + OpenAI 兼容大模型多源翻译服务
 │   ├── SearchEngine.swift      # 应用模糊检索、频次排序、Spotlight 文件查询与 Chrome 搜索
-│   ├── UpdateManager.swift     # 私有 GitHub Release 每日检查、SHA256 校验与一键替换重启
+│   ├── UpdateManager.swift     # GitHub Releases 每日检查、SHA256 校验与一键替换重启
 │   ├── SettingsWindow.swift    # 原生设置窗口与可视化快捷键录制控件
 │   └── MainApp.swift           # 浮窗 UI、Carbon 全局热键、开机引导、单实例保护与自检入口
 ├── scripts/

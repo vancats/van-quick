@@ -187,7 +187,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         searchField.font = .systemFont(ofSize: 22, weight: .regular)
         searchField.textColor = .labelColor
         searchField.placeholderAttributedString = NSAttributedString(
-            string: "搜索应用、文件、Google，输入 y 翻译，按 ⌘, 打开设置…",
+            string: "搜索应用、文件、Google，输入 y 翻译…",
             attributes: [
                 .font: NSFont.systemFont(ofSize: 21, weight: .regular),
                 .foregroundColor: NSColor.secondaryLabelColor,

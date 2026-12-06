@@ -2,14 +2,14 @@
 
 轻量、零第三方依赖的 **macOS 原生 Swift 启动器**，专为替代 Alfred 常用高频场景而设计：应用启动、Spotlight 文件检索、Google 搜索与多源实时翻译。
 
-全部代码仅 8 个 Swift 文件，直接调用系统 AppKit / Carbon / CryptoKit / Spotlight 原生接口，**无需辅助功能权限**，在任意装有 Xcode Command Line Tools 的 Mac 上运行 `./build.sh` 即可原生编译生成完整的 `/Applications/QuickBar.app`。
+全部代码仅 9 个 Swift 文件，直接调用系统 AppKit / Carbon / CryptoKit / Spotlight 原生接口，**无需辅助功能权限**，在任意装有 Xcode Command Line Tools 的 Mac 上运行 `./build.sh` 即可原生编译生成完整的 `/Applications/QuickBar.app`。
 
 ---
 
 ## 核心特性
 
 ### 1. 统一搜索排序：应用 → 文件 → Chrome Google 搜索
-- **桌面应用优先**：自动扫描 `/Applications`、`/System/Applications`、`~/Applications`（含一级子目录），支持全名、前缀、首字母缩写及子序列模糊匹配，并根据你的日常使用频次自动加权排前。
+- **桌面应用优先 & 自动实时刷新**：自动扫描 `/Applications`、`/System/Applications`、`~/Applications`（含一级子目录），支持全名、前缀、首字母缩写及子序列模糊匹配，并按日常使用频次自动加权排前；内置内核级目录变更监听（`DispatchSource`）与呼出兜底刷新，新安装或卸载的应用无需重启即可立刻搜到。
 - **原生 Spotlight 文件检索**：输入 2 个字符后异步调用 macOS `NSMetadataQuery` 检索用户目录文件（自动排除 `~/Library` 与隐藏目录），按最近修改时间排序。
 - **Google 搜索兜底**：无需记额外前缀，列表末尾始终提供「用 Chrome 搜索…」兜底项（未安装 Chrome 时自动回退默认浏览器）。
 
@@ -21,6 +21,7 @@
 - 按 `Enter` 直接复制译文到剪贴板，按 `⌘ + Enter` 调用系统语音朗读发音。
 
 ### 3. 原生隐身体验与图形化设置
+- **高对比度深浅自适应浮窗**：自动跟随系统深色/浅色外观，采用高不透明度底板与清晰描边，即使叠加在全屏视频或鲜艳背景上文字依然锐利可读。
 - **不占 Dock 栏**：纯后台常驻（`LSUIElement = true`），呼出设置窗口也不会出现在底部程序坞。
 - **顶部菜单栏可控**：默认在顶部菜单栏显示放大镜图标并提供「设置…」入口；支持在设置中一键**隐藏顶部菜单栏图标**。
 - **隐藏后的保底入口**：即使关闭了顶部菜单栏图标，仍可随时在搜索框按 **`⌘ + ,`** 或输入 **`设置` / `settings`** 打开设置窗口。
@@ -46,10 +47,10 @@
 | 快捷键 / 操作 | 功能说明 |
 | :--- | :--- |
 | `⌘ + Space`（可自定义） | 呼出 / 收起 QuickBar 搜索框 |
-| `⌥ + ⌘ + Space`（可自定义） | 呼出搜索框并预填 `y ` 进入实时翻译 |
-| `↑` / `↓` 或 `⌃N` / `⌃P` | 上下选择列表项（输入框为空时按 `↑` 进入历史记录浏览） |
+| `⌥ + ⌘ + Space`（可自定义） | 呼出搜索框并预填翻译前缀（默认 `y `，与设置实时同步） |
+| `↑` / `↓` 或 `⌃N` / `⌃P` | 上下选择列表项（输入框为空或仅含翻译前缀时按 `↑` 进入历史记录浏览） |
 | `⌥ + ↑` / `⌥ + ↓` | 任意时刻向上 / 向下切换输入历史记录 |
-| `Enter` / 鼠标点击 | 打开应用 / 打开文件 / Chrome 搜索 / 复制译文 |
+| `Enter` / 鼠标点击 | 打开应用 / 打开文件 / Chrome 搜索 / 复制译文、计算、汇率或工具结果 |
 | `⌘ + Enter` | 在 Finder 中定位应用或文件；翻译模式下朗读发音 |
 | `⌘ + 1` ~ `⌘ + 8` | 直接执行第 1–8 条结果 |
 | `⌘ + ,`（搜索框打开时） | 打开 QuickBar 设置窗口 |
@@ -105,20 +106,23 @@ cd van-quick
 
 通过顶部菜单栏放大镜图标 → **设置…**（或搜索框按 `⌘ + ,` / 输入 `设置`）打开图形化设置窗口：
 
-1. **快捷键**：点击按钮直接录制「呼出搜索框」「直接呼出翻译」快捷键，可自定义翻译触发前缀（默认 `y `）。
+1. **快捷键**：点击按钮直接录制「呼出搜索框」「直接呼出翻译」快捷键；「翻译触发前缀」只需填单个字母或词（如 `y` / `t`），会自动带空格触发并与搜索框占位文案实时同步。
 2. **翻译来源**：
    - 选择 **有道智云 (Youdao)**：填入 `AppKey` 与 `Secret`。
    - 选择 **大模型 API (OpenAI 兼容)**：填入 `API 地址`（如 `https://api.openai.com/v1` 或中转地址）、`API Key`（本地 Ollama 可留空）和 `模型名称`。
 3. **显示与启动**：
    - **在顶部菜单栏显示图标**：取消勾选即可彻底隐身运行。
    - **开机自动启动 QuickBar**：自动管理用户级 LaunchAgent（`~/Library/LaunchAgents/me.vancats.quickbar.plist`），支持仅崩溃重启、主动退出不拉起。
-4. **自动更新（GitHub Releases）**：
+4. **自动更新**：
    - 默认读取 `https://github.com/vancats/van-quick/releases/latest/download/latest.json`，**无需配置 Token，且不占用 `api.github.com` 60 次/小时限额**。
-   - 默认每天静默检查一次，也可随时在顶部菜单栏或设置窗口点击「检查更新」。
+   - 默认每天静默检查一次，也可随时在顶部菜单栏或设置窗口点击「立即检查更新」。
+5. **打开配置文件**：点击设置窗口左下角按钮时，优先调用 **Visual Studio Code**（`com.microsoft.VSCode`）打开 `config.json`（未安装时回退系统默认应用）。
 
-配置文件与使用频次数据默认保存在本机（权限 `0600`，不会被提交至仓库）：
+本机配置与缓存数据均保存在本地（权限 `0600`，不会被提交至仓库）：
 - 配置文件：`~/Library/Application Support/QuickBar/config.json`（格式参考 [config.example.json](config.example.json)）
 - 频次记录：`~/Library/Application Support/QuickBar/usage.json`
+- 历史记录：`~/Library/Application Support/QuickBar/history.json`（最近 30 条输入与翻译记录）
+- 汇率缓存：`~/Library/Application Support/QuickBar/rates.json`（12 小时本地缓存）
 - 运行日志：`~/Library/Logs/quickbar.log` 与 `~/Library/Logs/quickbar.err.log`
 
 ---
@@ -133,15 +137,15 @@ van-quick/
 │   ├── CurrencyConverter.swift # 166 币种实时汇率换算（支持中文别名与 12h 本地缓存）
 │   ├── QuickTools.swift        # 时间戳、本机 IP、颜色色块互转、UUID/Base64/URL 与单位换算
 │   ├── YoudaoTranslator.swift  # 有道智云 + OpenAI 兼容大模型多源翻译服务
-│   ├── SearchEngine.swift      # 应用模糊检索、频次排序、Spotlight 文件查询与 Chrome 搜索
-│   ├── UpdateManager.swift     # GitHub Releases 每日检查、SHA256 校验与一键替换重启
+│   ├── SearchEngine.swift      # 应用模糊检索与目录实时监听、频次排序、Spotlight 文件查询与 Chrome 搜索
+│   ├── UpdateManager.swift     # GitHub Releases 静态 latest.json 每日检查、SHA256 校验与一键替换重启
 │   ├── SettingsWindow.swift    # 原生设置窗口与可视化快捷键录制控件
 │   └── MainApp.swift           # 浮窗 UI、Carbon 全局热键、开机引导、单实例保护与自检入口
 ├── scripts/
 │   └── generate_icon.swift     # 原生 CoreGraphics 生成高清 AppIcon.icns（零外部图片依赖）
 ├── VERSION                     # 当前语义化版本号（build.sh 与 release.sh 共用）
 ├── build.sh                    # 一键编译、生成图标、签名、自检与 DMG/ZIP 打包脚本
-├── release.sh                  # 一键发版脚本：构建、打 tag 并发布到 GitHub Release
+├── release.sh                  # 一键发版脚本：构建、生成 latest.json、打 tag 并发布到 GitHub Release
 ├── config.example.json         # 脱敏配置模板
 └── README.md
 ```

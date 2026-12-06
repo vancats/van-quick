@@ -30,6 +30,7 @@ final class SearchEngine: NSObject {
     private var usage: [String: Int] = ConfigStore.loadUsage()
     private var fileQuery: NSMetadataQuery?
     private var fileObserverTokens: [NSObjectProtocol] = []
+    let currency = CurrencyConverter()
 
     static let chromeURL = URL(fileURLWithPath: "/Applications/Google Chrome.app")
 
@@ -50,6 +51,12 @@ final class SearchEngine: NSObject {
 
     lazy var calcIcon: NSImage = {
         NSImage(systemSymbolName: "equal.square", accessibilityDescription: nil) ?? NSImage()
+    }()
+
+    lazy var currencyIcon: NSImage = {
+        NSImage(systemSymbolName: "banknote", accessibilityDescription: nil)
+            ?? NSImage(systemSymbolName: "dollarsign.circle", accessibilityDescription: nil)
+            ?? NSImage()
     }()
 
     override init() {
@@ -113,6 +120,29 @@ final class SearchEngine: NSObject {
             icon: calcIcon,
             kind: .copyText(res.copyValue)
         )
+    }
+
+    func currencyItemIfMatched(query: String, onRatesReady: @escaping () -> Void) -> SearchItem? {
+        if let conv = currency.convert(query) {
+            let fromName = CurrencyConverter.displayName(for: conv.fromCode)
+            let toName = CurrencyConverter.displayName(for: conv.toCode)
+            return SearchItem(
+                title: "≈ \(conv.formattedResult) \(toName)",
+                subtitle: "\(conv.formattedAmount) \(fromName)  ·  1 \(conv.fromCode) ≈ \(conv.formattedRate) \(conv.toCode)  ·  Enter 复制 \(conv.copyValue)",
+                icon: currencyIcon,
+                kind: .copyText(conv.copyValue)
+            )
+        }
+        if !currency.hasRates && currency.looksLikeCurrencyQuery(query) {
+            currency.refreshIfNeeded(force: true, completion: onRatesReady)
+            return SearchItem(
+                title: "正在获取最新汇率…",
+                subtitle: query,
+                icon: currencyIcon,
+                kind: .status
+            )
+        }
+        return nil
     }
 
     func settingsItemIfMatched(query: String) -> SearchItem? {

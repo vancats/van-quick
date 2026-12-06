@@ -349,8 +349,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             }
             return true
         case #selector(NSResponder.moveUp(_:)):
-            let emptyInput = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if emptyInput || isBrowsingHistory {
+            let rawText = searchField.stringValue
+            let emptyOrTranslatePrefixOnly = rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || rawText.lowercased() == config.translatePrefix.lowercased()
+            if emptyOrTranslatePrefixOnly || isBrowsingHistory {
                 stepHistory(older: true)
             } else {
                 moveSelection(delta: -1)
@@ -403,7 +405,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
 
     private func recordCurrentQueryToHistory() {
-        let updated = ConfigStore.mergeHistory(searchField.stringValue, into: history)
+        recordQueryToHistory(searchField.stringValue)
+    }
+
+    private func recordQueryToHistory(_ query: String) {
+        let updated = ConfigStore.mergeHistory(query, into: history)
         if updated != history {
             history = updated
             ConfigStore.saveHistory(history)
@@ -443,7 +449,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
+                let capturedText = text
                 self.translator.translate(body, config: self.config) { entries in
+                    guard self.searchField.stringValue == capturedText else { return }
                     self.currentItems = entries.map {
                         SearchItem(
                             title: $0.title,
@@ -451,6 +459,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
                             icon: self.engine.translateIcon,
                             kind: .translation(copyText: $0.copyText, speakText: $0.speakText)
                         )
+                    }
+                    // Automatically remember completed translations even if the user closes with Esc
+                    if !self.isBrowsingHistory && entries.contains(where: { !$0.copyText.isEmpty }) {
+                        self.recordQueryToHistory(capturedText)
                     }
                     self.selectedIndex = 0
                     self.updateListUI()
@@ -491,6 +503,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     private func rebuildCombinedList(query: String) {
         var combined: [SearchItem] = []
+        if let currencyItem = engine.currencyItemIfMatched(query: query, onRatesReady: { [weak self] in
+            guard let self else { return }
+            let currentTrimmed = self.searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if currentTrimmed == query {
+                self.rebuildCombinedList(query: query)
+            }
+        }) {
+            combined.append(currencyItem)
+        }
         if let mathItem = engine.mathItemIfMatched(query: query) {
             combined.append(mathItem)
         }
@@ -576,6 +597,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             hide()
         case .translation(let copyText, let speakText):
             if cmdPressed, !speakText.isEmpty {
+                recordCurrentQueryToHistory()
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: "/usr/bin/say")
                 proc.arguments = [speakText]
@@ -1050,6 +1072,31 @@ func runSelfTest() {
     let h2 = ConfigStore.mergeHistory("a", into: h1)
     assert(h2 == ["a", "b"], "History dedupe/order failed: \(h2)")
     print("[PASS] MathCalculator & history memory verified")
+
+    // 3d. CurrencyConverter parse & live conversion verification
+    let c1 = CurrencyConverter.parseQuery("100美元")
+    assert(c1?.amount == 100 && c1?.from == "USD" && c1?.to == "CNY", "100美元 parse failed")
+    let c2 = CurrencyConverter.parseQuery("100里拉")
+    assert(c2?.amount == 100 && c2?.from == "TRY" && c2?.to == "CNY", "100里拉 parse failed")
+    let c3 = CurrencyConverter.parseQuery("100美元换日元")
+    assert(c3?.amount == 100 && c3?.from == "USD" && c3?.to == "JPY", "100美元换日元 parse failed")
+    let c4 = CurrencyConverter.parseQuery("$50")
+    assert(c4?.amount == 50 && c4?.from == "USD" && c4?.to == "CNY", "$50 parse failed")
+    let c5 = CurrencyConverter.parseQuery("500人民币")
+    assert(c5?.amount == 500 && c5?.from == "CNY" && c5?.to == "USD", "500人民币 parse failed")
+    let curr = CurrencyConverter()
+    var ratesDone = curr.hasRates
+    if !ratesDone {
+        curr.refreshIfNeeded(force: true) { ratesDone = true }
+        let rDeadline = Date().addingTimeInterval(10)
+        while !ratesDone && Date() < rDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+    }
+    let usdConv = curr.convert("100美元")
+    let tryConv = curr.convert("100里拉")
+    assert(usdConv != nil && tryConv != nil, "Live currency conversion failed")
+    print("[PASS] CurrencyConverter verified (100美元 ≈ \(usdConv!.formattedResult) CNY, 100里拉 ≈ \(tryConv!.formattedResult) CNY)")
 
     // 4. App search + Settings trigger
     let engine = SearchEngine()

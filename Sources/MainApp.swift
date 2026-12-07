@@ -55,6 +55,7 @@ final class ResultRowView: NSView {
     private let titleLabel = NSTextField(labelWithString: "")
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let shortcutLabel = NSTextField(labelWithString: "")
+    private var baseSubtitle: String = ""
 
     var isSelected: Bool = false {
         didSet {
@@ -117,9 +118,14 @@ final class ResultRowView: NSView {
     func configure(item: SearchItem, index: Int, selected: Bool) {
         iconView.image = item.icon
         titleLabel.stringValue = item.title
+        baseSubtitle = item.subtitle
         subtitleLabel.stringValue = item.subtitle
         shortcutLabel.stringValue = index < 9 ? "⌘\(index + 1)" : ""
         isSelected = selected
+    }
+
+    func setSubtitleOverride(_ overrideText: String?) {
+        subtitleLabel.stringValue = overrideText ?? baseSubtitle
     }
 }
 
@@ -146,6 +152,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     private var debounceWork: DispatchWorkItem?
     private var fileDebounceWork: DispatchWorkItem?
     private var localKeyMonitor: Any?
+    private var localFlagsMonitor: Any?
+    private var isOptionHeld: Bool = false
+    private var speakProcess: Process?
 
     private let panelWidth: CGFloat = 640
     private let headerHeight: CGFloat = 56
@@ -291,6 +300,41 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             }
             return event
         }
+
+        localFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            guard let self, self.panel.isVisible else { return event }
+            let opt = event.modifierFlags.contains(.option)
+            if opt != self.isOptionHeld {
+                self.isOptionHeld = opt
+                self.refreshOptionSpeakHints()
+            }
+            return event
+        }
+    }
+
+    private func refreshOptionSpeakHints() {
+        for (i, row) in rowViews.enumerated() where i < currentItems.count {
+            if isOptionHeld, case .translation(_, let speakText) = currentItems[i].kind, !speakText.isEmpty {
+                row.setSubtitleOverride("🔊 语音播报：\(speakText)")
+            } else {
+                row.setSubtitleOverride(nil)
+            }
+        }
+    }
+
+    private func speak(_ text: String) {
+        if let prev = speakProcess, prev.isRunning {
+            prev.terminate()
+        }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        proc.arguments = [text]
+        do {
+            try proc.run()
+            speakProcess = proc
+        } catch {
+            speakProcess = nil
+        }
     }
 
     func show(prefill: String? = nil) {
@@ -310,6 +354,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         historyIndex = -1
         isBrowsingHistory = false
         draftBeforeHistory = ""
+        isOptionHeld = NSEvent.modifierFlags.contains(.option)
         updateListUI()
 
         positionPanel()
@@ -333,6 +378,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         fileDebounceWork?.cancel()
         translator.cancel()
         engine.stopFileSearch()
+        isOptionHeld = false
         panel.orderOut(nil)
     }
 
@@ -381,9 +427,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
                 moveSelection(delta: -1)
             }
             return true
-        case #selector(NSResponder.insertNewline(_:)):
-            let cmd = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false
-            executeSelected(cmdPressed: cmd)
+        case #selector(NSResponder.insertNewline(_:)),
+             #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+            let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+            executeSelected(cmdPressed: flags.contains(.command), optPressed: flags.contains(.option))
             return true
         case #selector(NSResponder.cancelOperation(_:)):
             hide()
@@ -586,17 +633,21 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             rowViews.append(row)
         }
 
+        refreshOptionSpeakHints()
         resizePanel(rowCount: visibleItems.count)
     }
 
     @objc private func rowClicked(_ gesture: NSClickGestureRecognizer) {
         guard let view = gesture.view else { return }
         selectedIndex = view.tag
-        let cmd = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false
-        executeSelected(cmdPressed: cmd)
+        for (i, row) in rowViews.enumerated() {
+            row.isSelected = (i == selectedIndex)
+        }
+        let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+        executeSelected(cmdPressed: flags.contains(.command), optPressed: flags.contains(.option))
     }
 
-    private func executeSelected(cmdPressed: Bool) {
+    private func executeSelected(cmdPressed: Bool, optPressed: Bool = false) {
         guard selectedIndex >= 0, selectedIndex < currentItems.count else { return }
         let item = currentItems[selectedIndex]
         switch item.kind {
@@ -622,12 +673,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             engine.openGoogleInChrome(query)
             hide()
         case .translation(let copyText, let speakText):
-            if cmdPressed, !speakText.isEmpty {
+            if (optPressed || cmdPressed), !speakText.isEmpty {
                 recordCurrentQueryToHistory()
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-                proc.arguments = [speakText]
-                try? proc.run()
+                speak(speakText)
             } else if !copyText.isEmpty {
                 recordCurrentQueryToHistory()
                 NSPasteboard.general.clearContents()

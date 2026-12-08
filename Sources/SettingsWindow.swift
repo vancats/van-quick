@@ -136,7 +136,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private let showMenuBarCheckbox = NSButton(checkboxWithTitle: "在顶部菜单栏显示图标", target: nil, action: nil)
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "开机自动启动 QuickBar", target: nil, action: nil)
-    private let autoUpdateCheckbox = NSButton(checkboxWithTitle: "每天自动检查一次更新", target: nil, action: nil)
+    private let autoUpdateCheckbox = NSButton(checkboxWithTitle: "每小时自动检查一次更新", target: nil, action: nil)
     private var currentUpdateRepo: String = AppConfig.defaultConfig.updateRepo
     private let statusLabel = NSTextField(labelWithString: "")
 

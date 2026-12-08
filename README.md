@@ -82,9 +82,9 @@ cd van-quick-bar
   - **本机局域网 IP**：输入 `ip` 一键查看并复制本机局域网 IPv4 地址。
   - **颜色色块预览与互转**：输入 `#ff6600`、`#f60`、`rgb(255, 102, 0)` 等直接显示圆角色块，并提供 `HEX ↔ RGB ↔ HSL` 互转复制。
   - **编码与单位换算**：`uuid`（生成大小写 UUID）、`b64 <文本>`（Base64 双向编解码）、`url <文本>`（URL 编解码），以及温度/容量/长度/重量常用单位换算（如 `30c`、`2gb`、`10km`、`70kg`）。
-- **新机开机自启引导与每日自动更新**：
+- **新机开机自启引导与每小时自动更新**：
   - 新 Mac 首次打开自动弹窗引导开启开机自启（若在 DMG / 下载目录中运行会先提示移入 `/Applications`）。
-  - 支持直接读取 GitHub Releases 静态直链 `latest.json` 每天静默检查一次新版本（免 Token、完全避开 `api.github.com` 60 次/小时限流），弹窗展示更新说明并支持**一键下载、SHA256 校验、签名验证、原子替换并重启**。
+  - 支持直接读取 GitHub Releases 静态直链 `latest.json` 每小时静默检查一次新版本（免 Token、完全避开 `api.github.com` 60 次/小时限流），弹窗展示更新说明并支持**一键下载、SHA256 校验、签名验证、原子替换并重启**。
 - **真正独立的 `.app` 包**：构建脚本自动绘制高清 `AppIcon.icns`、生成 `Info.plist` / `PkgInfo` 并完成本地签名，具备单实例保护（已运行时再次打开 App 直接呼出搜索框）。
 
 ---
@@ -120,7 +120,7 @@ cd van-quick-bar
    - **开机自动启动 QuickBar**：自动管理用户级 LaunchAgent（`~/Library/LaunchAgents/me.vancats.quickbar.plist`），支持仅崩溃重启、主动退出不拉起。
 4. **自动更新**：
    - 默认读取 `https://github.com/vancats/van-quick-bar/releases/latest/download/latest.json`，**无需配置 Token，且不占用 `api.github.com` 60 次/小时限额**。
-   - 默认每天静默检查一次，也可随时在顶部菜单栏或设置窗口点击「立即检查更新」。
+   - 默认每小时静默检查一次，也可随时在顶部菜单栏或设置窗口点击「立即检查更新」。
 5. **打开配置文件**：点击设置窗口左下角按钮时，优先调用 **Visual Studio Code**（`com.microsoft.VSCode`）打开 `config.json`（未安装时回退系统默认应用）。
 
 本机配置与缓存数据均保存在本地（权限 `0600`，不会被提交至仓库）：
@@ -143,7 +143,7 @@ van-quick-bar/
 │   ├── QuickTools.swift        # 时间戳、本机 IP、颜色色块互转、UUID/Base64/URL 与单位换算
 │   ├── YoudaoTranslator.swift  # 有道智云 + OpenAI 兼容大模型多源翻译服务
 │   ├── SearchEngine.swift      # 应用模糊检索与目录实时监听、频次排序、Spotlight 文件查询与 Chrome 搜索
-│   ├── UpdateManager.swift     # GitHub Releases 静态 latest.json 每日检查、SHA256 校验与一键替换重启
+│   ├── UpdateManager.swift     # GitHub Releases 静态 latest.json 每小时检查、SHA256 校验与一键替换重启
 │   ├── SettingsWindow.swift    # 原生设置窗口与可视化快捷键录制控件
 │   └── MainApp.swift           # 浮窗 UI、Carbon 全局热键、开机引导、单实例保护与自检入口
 ├── scripts/

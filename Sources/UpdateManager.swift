@@ -18,7 +18,7 @@ enum UpdateCheckOutcome {
 
 final class UpdateManager {
     private static let lastCheckKey = "QuickBar.lastUpdateCheckTimestamp"
-    private static let checkInterval: TimeInterval = 24 * 60 * 60
+    private static let checkInterval: TimeInterval = 60 * 60
 
     private lazy var session: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
@@ -89,8 +89,8 @@ final class UpdateManager {
             self?.runScheduledCheckIfDue(configProvider: configProvider, onUpdateFound: onUpdateFound)
         }
 
-        // Check hourly whether 24h have elapsed since last check (handles Mac sleep/wake)
-        schedulerTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+        // Check every 10 minutes whether 1h has elapsed since last check (handles timer jitter & Mac sleep/wake)
+        schedulerTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in
             self?.runScheduledCheckIfDue(configProvider: configProvider, onUpdateFound: onUpdateFound)
         }
     }

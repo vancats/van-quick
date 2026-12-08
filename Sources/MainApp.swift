@@ -1196,10 +1196,15 @@ func runSelfTest() {
     assert(QuickTools.match(query: "70kg").first?.title == "154.32 lb")
     print("[PASS] QuickTools (timestamp, IP, color, dev utils, units) & placeholder sync verified")
 
-    // 4. App search + dynamic directory watcher + Settings trigger
+    // 4. App search (English, Chinese localized name, Pinyin) + dynamic directory watcher + Settings trigger
     let engine = SearchEngine()
     let appResults = engine.searchApps(query: "safari")
     assert(!appResults.isEmpty, "Expected to find Safari app")
+    let keychainZh = engine.searchApps(query: "钥匙串访问")
+    let keychainEn = engine.searchApps(query: "keychain")
+    let keychainPy = engine.searchApps(query: "ysc")
+    assert(!keychainZh.isEmpty && !keychainEn.isEmpty && !keychainPy.isEmpty, "Expected Keychain Access via Chinese/English/Pinyin")
+    assert(!engine.searchApps(query: "终端").isEmpty, "Expected Terminal via Chinese name")
     assert(engine.settingsItemIfMatched(query: "设置") != nil && engine.settingsItemIfMatched(query: "settings") != nil)
 
     // Verify newly installed .app triggers automatic in-memory refresh via DispatchSource

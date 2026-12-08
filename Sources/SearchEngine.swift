@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 import Darwin
 import Foundation
 
@@ -22,7 +23,7 @@ struct SearchItem {
 struct AppEntry {
     let name: String
     let lowerName: String
-    let initials: String
+    let searchTerms: [(lower: String, initials: String)]
     let url: URL
 }
 
@@ -72,6 +73,7 @@ final class SearchEngine: NSObject {
             "/Applications",
             "/System/Applications",
             "/System/Applications/Utilities",
+            "/System/Library/CoreServices/Applications",
             (NSHomeDirectory() as NSString).appendingPathComponent("Applications"),
         ]
         super.init()
@@ -198,11 +200,49 @@ final class SearchEngine: NSObject {
         return found
     }
 
-    private static func makeAppEntry(display: String, url: URL) -> AppEntry {
-        let lower = display.lowercased()
-        let parts = lower.split { !$0.isLetter && !$0.isNumber }
-        let initials = parts.compactMap { $0.first }.map(String.init).joined()
-        return AppEntry(name: display, lowerName: lower, initials: initials, url: url)
+    private static func localizedDisplayName(at path: String, fallback: String) -> String {
+        if let md = MDItemCreate(nil, path as CFString),
+           let raw = MDItemCopyAttribute(md, kMDItemDisplayName) as? String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed.hasSuffix(".app") ? String(trimmed.dropLast(4)) : trimmed
+            }
+        }
+        return fallback
+    }
+
+    private static func pinyinTerms(for text: String) -> (joined: String, initials: String)? {
+        guard text.range(of: "\\p{Han}", options: .regularExpression) != nil else { return nil }
+        let mutable = NSMutableString(string: text) as CFMutableString
+        guard CFStringTransform(mutable, nil, kCFStringTransformToLatin, false) else { return nil }
+        CFStringTransform(mutable, nil, kCFStringTransformStripDiacritics, false)
+        let latin = (mutable as String).lowercased()
+        let syllables = latin.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        guard !syllables.isEmpty else { return nil }
+        let joined = syllables.joined()
+        let initials = syllables.compactMap { $0.first }.map(String.init).joined()
+        return (joined, initials)
+    }
+
+    private static func makeAppEntry(display fileStem: String, url: URL) -> AppEntry {
+        let localized = localizedDisplayName(at: url.path, fallback: fileStem)
+        var terms: [(lower: String, initials: String)] = []
+        var seenTerms = Set<String>()
+
+        func addTerm(_ raw: String) {
+            let lower = raw.lowercased()
+            guard !lower.isEmpty, seenTerms.insert(lower).inserted else { return }
+            let parts = lower.split { !$0.isLetter && !$0.isNumber }
+            let initials = parts.compactMap { $0.first }.map(String.init).joined()
+            terms.append((lower, initials))
+            if let py = pinyinTerms(for: raw), seenTerms.insert(py.joined).inserted {
+                terms.append((py.joined, py.initials))
+            }
+        }
+
+        addTerm(localized)
+        addTerm(fileStem)
+        return AppEntry(name: localized, lowerName: localized.lowercased(), searchTerms: terms, url: url)
     }
 
     func mathItemIfMatched(query: String) -> SearchItem? {
@@ -262,20 +302,27 @@ final class SearchEngine: NSObject {
 
         var scored: [(Int, AppEntry)] = []
         for app in apps {
-            let matchScore: Int
-            if app.lowerName == q {
-                matchScore = 1000
-            } else if app.lowerName.hasPrefix(q) {
-                matchScore = 800 - app.lowerName.count
-            } else if app.initials.hasPrefix(q) {
-                matchScore = 700 - app.lowerName.count
-            } else if app.lowerName.contains(q) {
-                matchScore = 500 - app.lowerName.count
-            } else if isSubsequence(q, of: app.lowerName) {
-                matchScore = 300 - app.lowerName.count
-            } else {
-                continue
+            var bestScore: Int?
+            for term in app.searchTerms {
+                let s: Int?
+                if term.lower == q {
+                    s = 1000
+                } else if term.lower.hasPrefix(q) {
+                    s = 800 - term.lower.count
+                } else if !term.initials.isEmpty && term.initials.hasPrefix(q) {
+                    s = 700 - term.lower.count
+                } else if term.lower.contains(q) {
+                    s = 500 - term.lower.count
+                } else if isSubsequence(q, of: term.lower) {
+                    s = 300 - term.lower.count
+                } else {
+                    s = nil
+                }
+                if let s, bestScore == nil || s > bestScore! {
+                    bestScore = s
+                }
             }
+            guard let matchScore = bestScore else { continue }
             let freqBonus = min((usage[app.url.path] ?? 0) * 25, 250)
             scored.append((matchScore + freqBonus, app))
         }
